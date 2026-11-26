@@ -260,7 +260,7 @@
             </button>
           </div>
           <div class="tool-set" id="tools3d" hidden>
-            <span class="toolrail-label">3D 对象</span>
+            <span class="toolrail-label" id="tools3dLabel">3D 对象</span>
             <button class="tool-btn" type="button" data-add3d="box" title="创建立方体">
               <svg class="icon"><use href="#i-cube"></use></svg><span>立方体</span>
             </button>
@@ -326,8 +326,19 @@
             </div>
 
             <div class="three-chip"><span class="three-live"></span>3D 工作区</div>
+
+            <div class="mc-panel" id="mcPanel" hidden>
+              <span class="mc-mark">MC</span>
+              <span class="mc-color" id="mcColorDot" aria-hidden="true"></span>
+              <span class="mc-panel-copy">
+                <strong id="mcTypeLabel">未选择方块</strong>
+                <small>左键破坏 · 右键放置</small>
+              </span>
+              <button type="button" class="mc-clear" id="mcClearBtn" disabled>取消选择</button>
+            </div>
+
             <div class="three-status" id="threeStatus" aria-live="polite">未选择对象</div>
-            <div class="three-hint"><kbd>左键</kbd> 旋转 <i></i><kbd>右键</kbd> 平移 <i></i><kbd>滚轮</kbd> 缩放</div>
+            <div class="three-hint" id="threeHint"><kbd>左键</kbd> 旋转 <i></i><kbd>右键</kbd> 平移 <i></i><kbd>滚轮</kbd> 缩放</div>
 
             <div class="three-toolbar" role="toolbar" aria-label="3D 变换工具">
               <div class="three-transform-switch" role="group" aria-label="变换模式">
@@ -350,6 +361,10 @@
               </button>
               <button type="button" class="three-tool three-tool-quiet" id="threeResetBtn" title="重置视角" aria-label="重置视角">
                 <svg class="icon"><use href="#i-home"></use></svg><span>视角</span>
+              </button>
+              <span class="three-toolbar-sep"></span>
+              <button type="button" class="three-tool three-mc-toggle" id="mcModeBtn" title="进入 Minecraft 风格编辑模式" aria-pressed="false">
+                <svg class="icon"><use href="#i-cube"></use></svg><span>MC 编辑</span>
               </button>
             </div>
           </div>
@@ -446,9 +461,11 @@
         </section>
         <section>
           <h3>3D 空间</h3>
-          <div class="shortcut-row"><span>移动 / 旋转 / 缩放</span><span class="kbd-group"><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd></span></div>
+          <div class="shortcut-row"><span>普通 3D 变换</span><span class="kbd-group"><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd></span></div>
           <div class="shortcut-row"><span>聚焦所选</span><kbd>F</kbd></div>
-          <div class="shortcut-row"><span>旋转 / 平移视角</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
+          <div class="shortcut-row"><span>普通 3D 视角</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
+          <div class="shortcut-row"><span>MC 破坏 / 放置</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
+          <div class="shortcut-row"><span>MC 旋转 / 平移</span><span class="kbd-group"><kbd>左键拖动</kbd><kbd>中键</kbd></span></div>
           <div class="shortcut-row"><span>适应 3D 场景</span><kbd>Shift 1</kbd></div>
           <div class="shortcut-row"><span>切换模式</span><span class="kbd-group"><kbd>2D/3D</kbd><kbd>顶部开关</kbd></span></div>
         </section>

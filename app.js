@@ -8,19 +8,20 @@
   const STORAGE_KEY = 'shapecraft.workspace.v1';
   const MODE_KEY = 'shapecraft.mode.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
   const PALETTE = ['#5558E6', '#FF7D5E', '#1FB39A', '#F2B441', '#E45C84', '#3F8EFC', '#8A6CF6'];
   const PALETTE_3D = ['#6467F2', '#FF7D5E', '#22B9A0', '#F2B441', '#E85D9A', '#4F9DF7', '#9578F4'];
   const PRIMITIVES_3D = {
-    box: { label: '立方体', icon: 'i-cube', restHeight: 0.8 },
-    sphere: { label: '球体', icon: 'i-sphere', restHeight: 1 },
-    cylinder: { label: '圆柱', icon: 'i-cylinder', restHeight: 0.9 },
-    cone: { label: '圆锥', icon: 'i-cone', restHeight: 1 },
-    torus: { label: '圆环', icon: 'i-torus', restHeight: 0.34 }
+    box: { label: '立方体', icon: 'i-cube', restHeight: 0.8, blockMax: 1.6, blockHeight: 1.6, blockColor: '#6467F2' },
+    sphere: { label: '球体', icon: 'i-sphere', restHeight: 1, blockMax: 2, blockHeight: 2, blockColor: '#FF7D5E' },
+    cylinder: { label: '圆柱', icon: 'i-cylinder', restHeight: 0.9, blockMax: 1.8, blockHeight: 1.8, blockColor: '#22B9A0' },
+    cone: { label: '圆锥', icon: 'i-cone', restHeight: 1, blockMax: 2, blockHeight: 2, blockColor: '#F2B441' },
+    torus: { label: '圆环', icon: 'i-torus', restHeight: 0.34, blockMax: 2.36, blockHeight: 0.64, blockColor: '#E85D9A' }
   };
+  const MC_BLOCK_FIT = 1;
   const MATERIAL_PRESETS_3D = {
     matte: { roughness: 0.72, metalness: 0.03, opacity: 1 },
     gloss: { roughness: 0.2, metalness: 0.08, opacity: 1 },
@@ -262,6 +263,7 @@
     modeButtons: $$('#modeSwitch [data-mode]'),
     tools2d: $('#tools2d'),
     tools3d: $('#tools3d'),
+    tools3dLabel: $('#tools3dLabel'),
     add3dButtons: $$('[data-add3d]'),
     threeViewport: $('#threeViewport'),
     threeBackdrop: $('#threeBackdrop'),
@@ -269,6 +271,12 @@
     threeEmpty: $('#threeEmpty'),
     threeExampleBtn: $('#threeExampleBtn'),
     threeStatus: $('#threeStatus'),
+    threeHint: $('#threeHint'),
+    mcModeBtn: $('#mcModeBtn'),
+    mcPanel: $('#mcPanel'),
+    mcTypeLabel: $('#mcTypeLabel'),
+    mcClearBtn: $('#mcClearBtn'),
+    mcColorDot: $('#mcColorDot'),
     threeTransformButtons: $$('[data-transform-mode]'),
     threeSnapBtn: $('#threeSnapBtn'),
     threeFrameBtn: $('#threeFrameBtn'),
@@ -329,6 +337,8 @@
   let threeGestureBefore3D = [];
   let threeFirstEntry = true;
   let threeResizeObserver = null;
+  let mcMode = false;
+  let mcBlockType = null;
 
   /* ------------------------------------------------------------------ *
    * Document & node modelling
@@ -2105,20 +2115,30 @@
   function load3DExample() {
     flushPendingNudge();
     const hadContent = doc.scene3d.nodes.length > 0;
-    runChange(() => {
+    const changed = runChange(() => {
       doc.scene3d = buildExample3DScene();
       if (doc.name === '未命名作品') doc.name = '三维构成 · 示例';
       selection3d = [];
       transformMode3D = 'translate';
       activeTool = 'select';
     });
+    if (mcMode && changed && normalizeAllBlockSizes() > 0) {
+      renderAll();
+      scheduleSave();
+    }
     window.setTimeout(() => {
       if (mode === '3d') {
         rebuild3DScene();
         fit3DView();
       }
     }, 40);
-    toast(hadContent ? '已载入 3D 示例场景，可撤销' : '已载入 3D 示例场景，拖拽控制轴试试', 'success', 3000);
+    toast(
+      mcMode
+        ? '已载入 3D 示例，并按方块比例完成归一化'
+        : (hadContent ? '已载入 3D 示例场景，可撤销' : '已载入 3D 示例场景，拖拽控制轴试试'),
+      'success',
+      3000
+    );
     closeModal();
   }
 
@@ -2174,9 +2194,12 @@
     });
     els.export2dGroup.hidden = is3D;
     els.export3dGroup.hidden = !is3D;
-    els.layersFoot.textContent = is3D ? '选择对象以编辑材质与变换' : '拖动图层可调整前后顺序';
-    els.threeEmpty.classList.toggle('is-hidden', doc.scene3d.nodes.length > 0);
+    els.layersFoot.textContent = is3D
+      ? (mcMode ? 'MC 模式：左键破坏 · 右键连续放置' : '选择对象以编辑材质与变换')
+      : '拖动图层可调整前后顺序';
+    els.threeEmpty.classList.toggle('is-hidden', doc.scene3d.nodes.length > 0 || mcMode);
     update3DTransformUI();
+    updateMCModeUI();
     if (is3D) update3DStatus();
   }
 
@@ -2201,6 +2224,11 @@
     flushPendingNudge();
     closeMenus();
     mode = nextMode;
+    if (mode !== '3d' && mcMode) {
+      mcMode = false;
+      mcBlockType = null;
+      applyMCModeCameraControls();
+    }
     if (activeTool !== 'select') {
       activeTool = 'select';
       updateToolUI();
@@ -2585,6 +2613,10 @@
       threeTransform.visible = false;
     }
     clear3DSelectionHelpers();
+    if (mcMode) {
+      update3DStatus();
+      return;
+    }
     const nodes = selected3DNodes().filter((node) => node.visible !== false);
     for (const node of nodes) {
       const object = threeObjectMap.get(node.id);
@@ -2626,6 +2658,12 @@
 
   function update3DStatus() {
     if (!els.threeStatus || mode !== '3d') return;
+    if (mcMode) {
+      els.threeStatus.textContent = mcBlockType
+        ? `MC · ${PRIMITIVES_3D[mcBlockType].label} · 左键破坏 / 右键放置`
+        : 'MC 模式 · 在左侧方块栏选择模型';
+      return;
+    }
     const nodes = selected3DNodes();
     if (!nodes.length) {
       els.threeStatus.textContent = '未选择对象 · 点击体块开始编辑';
@@ -2682,13 +2720,273 @@
     return null;
   }
 
+  function mcBlockMetrics(type) {
+    const primitive = PRIMITIVES_3D[type];
+    const scale = MC_BLOCK_FIT / primitive.blockMax;
+    return { scale, height: primitive.blockHeight * scale };
+  }
+
+  function applyMCModeCameraControls() {
+    if (!threeOrbit || typeof THREE === 'undefined') return;
+    threeOrbit.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+    threeOrbit.mouseButtons.MIDDLE = mcMode ? THREE.MOUSE.PAN : THREE.MOUSE.DOLLY;
+    threeOrbit.mouseButtons.RIGHT = mcMode ? null : THREE.MOUSE.PAN;
+  }
+
+  function updateMCModeUI() {
+    const active = mode === '3d' && mcMode;
+    if (els.canvasShell) els.canvasShell.classList.toggle('is-mc', active);
+    if (els.threeViewport) els.threeViewport.classList.toggle('is-mc', active);
+    if (els.mcModeBtn) {
+      els.mcModeBtn.classList.toggle('is-on', active);
+      els.mcModeBtn.setAttribute('aria-pressed', String(active));
+      els.mcModeBtn.title = active ? '退出 Minecraft 风格编辑' : '进入 Minecraft 风格编辑模式';
+      const label = els.mcModeBtn.querySelector('span');
+      if (label) label.textContent = active ? '退出 MC' : 'MC 编辑';
+    }
+    if (els.mcPanel) els.mcPanel.hidden = !active;
+    if (els.tools3dLabel) els.tools3dLabel.textContent = active ? '方块栏' : '3D 对象';
+    if (els.mcTypeLabel) {
+      els.mcTypeLabel.textContent = mcBlockType ? PRIMITIVES_3D[mcBlockType].label : '未选择方块';
+    }
+    if (els.mcColorDot) {
+      els.mcColorDot.style.background = mcBlockType ? PRIMITIVES_3D[mcBlockType].blockColor : '#d6dae3';
+    }
+    if (els.mcClearBtn) els.mcClearBtn.disabled = !mcBlockType;
+    for (const button of els.add3dButtons) {
+      button.classList.toggle('is-mc-active', active && button.dataset.add3d === mcBlockType);
+    }
+    for (const button of els.threeTransformButtons) {
+      button.disabled = active;
+    }
+    if (els.threeSnapBtn) els.threeSnapBtn.disabled = active;
+    if (els.threeEmpty && doc) {
+      els.threeEmpty.classList.toggle('is-hidden', doc.scene3d.nodes.length > 0 || active);
+    }
+    if (els.threeHint) {
+      els.threeHint.innerHTML = active
+        ? '<kbd>左键</kbd> 破坏 <i></i><kbd>右键</kbd> 放置 <i></i><kbd>中键</kbd> 平移'
+        : '<kbd>左键</kbd> 旋转 <i></i><kbd>右键</kbd> 平移 <i></i><kbd>滚轮</kbd> 缩放';
+    }
+    if (mode === '3d') update3DStatus();
+  }
+
+  function normalizeAllBlockSizes() {
+    if (!threeInitialized || !threeObjectMap || !doc) return 0;
+    let count = 0;
+    for (const node of doc.scene3d.nodes) {
+      const object = threeObjectMap.get(node.id);
+      if (!object) continue;
+      object.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) continue;
+      const primitive = PRIMITIVES_3D[node.type];
+      let maxDimension;
+      if (primitive) {
+        // Use the intrinsic model size for primitives: a rotated 1×1×1
+        // cube is still a one-block object even though its world AABB grows.
+        const maxScale = Math.max(
+          Math.abs(node.scale.x),
+          Math.abs(node.scale.y),
+          Math.abs(node.scale.z)
+        );
+        maxDimension = primitive.blockMax * maxScale;
+      } else {
+        const size = box.getSize(new THREE.Vector3());
+        maxDimension = Math.max(size.x, size.y, size.z);
+      }
+      if (!Number.isFinite(maxDimension) || maxDimension <= MC_BLOCK_FIT + 1e-4) continue;
+      const factor = MC_BLOCK_FIT / maxDimension;
+      const oldMinY = box.min.y;
+      node.scale.x = round(node.scale.x * factor, 5);
+      node.scale.y = round(node.scale.y * factor, 5);
+      node.scale.z = round(node.scale.z * factor, 5);
+      // Scaling happens around the node origin, so lower it to keep the
+      // object's bottom edge (and its relationship with the floor) intact.
+      const newMinY = node.position.y + (oldMinY - node.position.y) * factor;
+      node.position.y = round(node.position.y + oldMinY - newMinY, 5);
+      count += 1;
+    }
+    return count;
+  }
+
+  function setMCMode(next) {
+    next = Boolean(next);
+    if (next === mcMode) return;
+    if (next && (mode !== '3d' || !threeInitialized)) {
+      toast('请先进入 3D 模式', 'default', 2200);
+      return;
+    }
+    if (threeTransform && threeTransform.dragging) return;
+    flushPendingNudge();
+    closeMenus();
+    const before = captureDocument();
+    const previousSelection = [...selection];
+    const previousSelection3D = [...selection3d];
+    mcMode = next;
+    mcBlockType = null;
+    selection3d = [];
+    const normalized = next ? normalizeAllBlockSizes() : 0;
+    applyMCModeCameraControls();
+    if (normalized > 0) {
+      pushPast(before, previousSelection, previousSelection3D);
+      scheduleSave();
+    }
+    renderAll();
+    updateMCModeUI();
+    toast(
+      next
+        ? (normalized > 0
+          ? `MC 编辑已开启：${normalized} 个模型已等比缩放到 1 方块以内`
+          : 'MC 编辑已开启：选择方块后右键连续放置，左键破坏')
+        : '已退出 MC 编辑模式',
+      'success',
+      2800
+    );
+  }
+
+  function setMCBlockType(type) {
+    if (!mcMode) return;
+    mcBlockType = type && PRIMITIVES_3D[type] ? type : null;
+    if (selection3d.length) setSelection3D([]);
+    updateMCModeUI();
+  }
+
+  function raycastMC(clientX, clientY) {
+    if (!threeInitialized || !threeCamera || !threeRoot) return null;
+    const rect = threeRenderer.domElement.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, threeCamera);
+    threeRoot.updateMatrixWorld(true);
+    const intersections = raycaster.intersectObjects(threeRoot.children, true);
+    for (const intersection of intersections) {
+      let object = intersection.object;
+      while (object && !object.userData.nodeId) object = object.parent;
+      if (!object || !object.userData.nodeId) continue;
+      const node = findTop3DNode(object.userData.nodeId);
+      if (!node || node.visible === false) continue;
+      let normal = new THREE.Vector3(0, 1, 0);
+      if (intersection.face) {
+        const normalMatrix = new THREE.Matrix3().getNormalMatrix(intersection.object.matrixWorld);
+        normal.copy(intersection.face.normal).applyMatrix3(normalMatrix).normalize();
+      }
+      return {
+        kind: 'object',
+        node,
+        object,
+        point: intersection.point.clone(),
+        normal
+      };
+    }
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const point = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(plane, point)) {
+      return { kind: 'ground', point };
+    }
+    return null;
+  }
+
+  function mcCellFromObjectHit(hit) {
+    const normal = hit.normal;
+    const inside = hit.point.clone().addScaledVector(normal, -0.03);
+    const source = {
+      x: Math.floor(inside.x),
+      y: Math.floor(inside.y),
+      z: Math.floor(inside.z)
+    };
+    const ax = Math.abs(normal.x);
+    const ay = Math.abs(normal.y);
+    const az = Math.abs(normal.z);
+    if (ax >= ay && ax >= az) source.x += normal.x >= 0 ? 1 : -1;
+    else if (ay >= az) source.y += normal.y >= 0 ? 1 : -1;
+    else source.z += normal.z >= 0 ? 1 : -1;
+    return source;
+  }
+
+  function mcCellIsFree(cell) {
+    const pad = 0.035;
+    const target = new THREE.Box3(
+      new THREE.Vector3(cell.x + pad, cell.y + pad, cell.z + pad),
+      new THREE.Vector3(cell.x + 1 - pad, cell.y + 1 - pad, cell.z + 1 - pad)
+    );
+    threeRoot.updateMatrixWorld(true);
+    for (const node of doc.scene3d.nodes) {
+      if (node.visible === false) continue;
+      const object = threeObjectMap.get(node.id);
+      if (!object) continue;
+      if (new THREE.Box3().setFromObject(object).intersectsBox(target)) return false;
+    }
+    return true;
+  }
+
+  function placeMCBlockAt(clientX, clientY) {
+    if (!mcMode) return;
+    if (!mcBlockType) {
+      toast('请先在左侧方块栏选择一个模型', 'default', 2000);
+      return;
+    }
+    const hit = raycastMC(clientX, clientY);
+    if (!hit) return;
+    const cell = hit.kind === 'ground'
+      ? { x: Math.floor(hit.point.x), y: 0, z: Math.floor(hit.point.z) }
+      : mcCellFromObjectHit(hit);
+    if (cell.y < 0) {
+      toast('方块不能放到地面以下', 'default', 2000);
+      return;
+    }
+    if (!mcCellIsFree(cell)) {
+      toast('这个方块位置已被占用', 'default', 1600);
+      return;
+    }
+    const type = mcBlockType;
+    const metrics = mcBlockMetrics(type);
+    runChange(() => {
+      const node = createShape3D(type, {
+        position: {
+          x: cell.x + 0.5,
+          y: cell.y + metrics.height / 2,
+          z: cell.z + 0.5
+        },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: metrics.scale, y: metrics.scale, z: metrics.scale },
+        color: PRIMITIVES_3D[type].blockColor
+      });
+      if (node) doc.scene3d.nodes.push(node);
+    });
+    // The held block type deliberately survives placement, so the next
+    // right-click keeps building with the same model.
+  }
+
+  function destroyMCBlockAt(clientX, clientY) {
+    if (!mcMode) return;
+    const hit = raycastMC(clientX, clientY);
+    if (!hit || hit.kind !== 'object') return;
+    const node = hit.node;
+    if (node.locked) {
+      toast('该方块已锁定，请先在图层列表中解锁', 'default', 2200);
+      return;
+    }
+    runChange(() => {
+      doc.scene3d.nodes = doc.scene3d.nodes.filter((item) => item.id !== node.id);
+      selection3d = selection3d.filter((id) => id !== node.id);
+    });
+    // Keep the active block type after breaking a block.
+  }
+
   function onThreePointerDown(event) {
-    if (mode !== '3d' || event.button !== 0) return;
+    if (mode !== '3d') return;
+    if (event.button !== 0 && event.button !== 2) return;
+    if (event.button === 2) event.preventDefault();
     commitFocusedInspectorField();
     threePointerDown = {
       x: event.clientX,
       y: event.clientY,
-      pointerId: event.pointerId
+      pointerId: event.pointerId,
+      button: event.button
     };
   }
 
@@ -2696,10 +2994,16 @@
     if (mode !== '3d' || !threePointerDown) return;
     const down = threePointerDown;
     threePointerDown = null;
-    if (event.pointerId !== down.pointerId || event.button !== 0) return;
+    if (event.pointerId !== down.pointerId || event.button !== down.button) return;
     if (performance.now() < threeClickBlockUntil) return;
     if (threeTransform && (threeTransform.dragging || threeTransform.axis)) return;
     if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) return;
+    if (mcMode) {
+      if (down.button === 2) placeMCBlockAt(event.clientX, event.clientY);
+      else destroyMCBlockAt(event.clientX, event.clientY);
+      return;
+    }
+    if (down.button !== 0) return;
     const id = pick3D(event.clientX, event.clientY);
     if (id) {
       const node = findTop3DNode(id);
@@ -2894,6 +3198,10 @@
 
   function add3DObject(type) {
     if (!PRIMITIVES_3D[type]) return;
+    if (mcMode && mode === '3d') {
+      setMCBlockType(type);
+      return;
+    }
     if (mode !== '3d') {
       setMode('3d');
       if (mode !== '3d') return;
@@ -3242,9 +3550,11 @@
     const background = toHex6(scene.background, '#E9EDF4');
     return `
       <div class="welcome-head">
-        <span class="welcome-kicker">SPACE COMPOSER</span>
-        <h2>把形状，放进空间</h2>
-        <p>添加基本体块，用三轴控制柄移动、旋转与缩放；让光影和材质塑造立体构图。</p>
+        <span class="welcome-kicker">${mcMode ? 'MC BLOCK EDITOR' : 'SPACE COMPOSER'}</span>
+        <h2>${mcMode ? '方块编辑模式' : '把形状，放进空间'}</h2>
+        <p>${mcMode
+          ? '在左侧方块栏选择模型，右键连续放置，左键破坏。所有模型会等比缩放到 1 个标准方块以内。'
+          : '添加基本体块，用三轴控制柄移动、旋转与缩放；让光影和材质塑造立体构图。'}</p>
       </div>
 
       <div class="inspector-section">
@@ -3281,10 +3591,12 @@
       </div>
 
       <div class="inspector-section">
-        <div class="section-heading">进入空间</div>
+        <div class="section-heading">${mcMode ? '放置规则' : '进入空间'}</div>
         <div class="inspector-note">
           <svg class="icon"><use href="#i-cube"></use></svg>
-          <span>从左侧添加体块；选择对象后，场景中会出现移动、旋转与缩放控制轴。按住 <b>Shift</b> 点击可多选。</span>
+          <span>${mcMode
+            ? '左键点击方块破坏；右键点击方块表面或地面放置。所选方块会保持选中，可一直放置；按 <b>Esc</b> 或点击“取消选择”结束。'
+            : '从左侧添加体块；选择对象后，场景中会出现移动、旋转与缩放控制轴。按住 <b>Shift</b> 点击可多选。'}</span>
         </div>
         <div class="action-grid" style="margin-top:9px">
           <button type="button" class="action-btn is-accent" data-3d-action="load-example"><svg class="icon"><use href="#i-shapes"></use></svg>载入 3D 示例</button>
@@ -3628,6 +3940,19 @@
         closeMenus();
         return;
       }
+      if (mcMode) {
+        if (mcBlockType) {
+          setMCBlockType(null);
+          return;
+        }
+        if (selection3d.length) {
+          selection3d = [];
+          refresh3DSelectionUI();
+          return;
+        }
+        setMCMode(false);
+        return;
+      }
       if (selection3d.length) {
         selection3d = [];
         refresh3DSelectionUI();
@@ -3691,9 +4016,10 @@
     }
     if (key === 'Delete' || key === 'Backspace') {
       event.preventDefault();
-      delete3DSelection();
+      if (!mcMode) delete3DSelection();
       return;
     }
+    if (mcMode && (lower === 'w' || lower === 'e' || lower === 'r')) return;
     if (lower === 'w') {
       event.preventDefault();
       setTransformMode3D('translate');
@@ -5696,6 +6022,10 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     } else if (mode === '2d' && !doc.nodes.length && doc.scene3d.nodes.length) {
       setMode('3d');
     }
+    if (mcMode && mode === '3d' && normalizeAllBlockSizes() > 0) {
+      renderAll();
+      scheduleSave();
+    }
     window.setTimeout(() => {
       if (mode === '3d') fit3DView();
       else fitView();
@@ -5788,6 +6118,8 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     els.threeSnapBtn.addEventListener('click', () => setSnap3D(!snap3D));
     els.threeFrameBtn.addEventListener('click', () => focus3DSelection());
     els.threeResetBtn.addEventListener('click', () => reset3DView());
+    if (els.mcModeBtn) els.mcModeBtn.addEventListener('click', () => setMCMode(!mcMode));
+    if (els.mcClearBtn) els.mcClearBtn.addEventListener('click', () => setMCBlockType(null));
 
     els.importBtn.addEventListener('click', () => els.fileInput.click());
     els.fileInput.addEventListener('change', async () => {
