@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>形构工坊 · ShapeCraft</title>
+  <meta name="description" content="一个轻量、完整的 2D / 3D 几何创作台：基础图形、拉伸、缩放、旋转、组合，支持 SVG / PNG / GLB 与工程文件导入导出。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23171922'/%3E%3Crect x='11' y='12' width='26' height='26' rx='7' fill='%237275ff' transform='rotate(-8 24 25)'/%3E%3Ccircle cx='43' cy='43' r='12' fill='%23ff8a68'/%3E%3Cpath d='M42 12l9 15H33z' fill='%23f5c354'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-select" viewBox="0 0 24 24">
+        <path d="M5.5 3.8 19 12.2l-6.1 1.2-2.4 5.7L5.5 3.8Z"/>
+      </symbol>
+      <symbol id="i-rect" viewBox="0 0 24 24">
+        <rect x="4" y="5" width="16" height="14" rx="2.2"/>
+      </symbol>
+      <symbol id="i-ellipse" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8"/>
+      </symbol>
+      <symbol id="i-triangle" viewBox="0 0 24 24">
+        <path d="M12 4.2 20 19H4L12 4.2Z"/>
+      </symbol>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <path d="m12 3 2.75 5.57 6.15.9-4.45 4.33 1.05 6.12L12 17l-5.5 2.92 1.05-6.12L3.1 9.47l6.15-.9L12 3Z"/>
+      </symbol>
+      <symbol id="i-polygon" viewBox="0 0 24 24">
+        <path d="m12 3 7.8 4.5v9L12 21l-7.8-4.5v-9L12 3Z"/>
+      </symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24">
+        <path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-2"/>
+      </symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24">
+        <path d="m15 14 5-5-5-5"/><path d="M20 9h-9a7 7 0 0 0 0 14h2"/>
+      </symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24">
+        <path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 16v3.5h14V16"/>
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/>
+      </symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6"/>
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14"/>
+      </symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24">
+        <path d="M5 12h14"/>
+      </symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24">
+        <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>
+      </symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24">
+        <path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.7"/>
+      </symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24">
+        <path d="M4 4l16 16"/><path d="M9.9 5.6A10.7 10.7 0 0 1 12 5.4c6 0 9.5 6 9.5 6a16.6 16.6 0 0 1-2.8 3.3M6.3 7.2A16 16 0 0 0 2.5 11.4s3.5 6 9.5 6a9.6 9.6 0 0 0 3.6-.7"/><path d="M9.9 9.6a3 3 0 0 0 4.2 4.2"/>
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+      </symbol>
+      <symbol id="i-unlock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.6-1.7"/>
+      </symbol>
+      <symbol id="i-group" viewBox="0 0 24 24">
+        <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><rect x="8" y="8" width="8" height="8" rx="1.4"/>
+      </symbol>
+      <symbol id="i-ungroup" viewBox="0 0 24 24">
+        <rect x="3.5" y="3.5" width="7" height="7" rx="1.4"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4"/><path d="M14 6h6M6 14v6"/>
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V5H5v11h3"/>
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/>
+      </symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24">
+        <path d="M12 20V5"/><path d="m6.5 10.5 5.5-5.5 5.5 5.5"/>
+      </symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24">
+        <path d="M12 4v15"/><path d="m6.5 13.5 5.5 5.5 5.5-5.5"/>
+      </symbol>
+      <symbol id="i-front" viewBox="0 0 24 24">
+        <path d="M12 3v9"/><path d="m8.5 6.5 3.5-3.5 3.5 3.5"/><rect x="4" y="14" width="16" height="7" rx="2"/>
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="M12 21v-9"/><path d="m8.5 17.5 3.5 3.5 3.5-3.5"/><rect x="4" y="3" width="16" height="7" rx="2"/>
+      </symbol>
+      <symbol id="i-align-left" viewBox="0 0 24 24">
+        <path d="M4 3v18"/><rect x="8" y="6" width="10" height="4" rx="1.2"/><rect x="8" y="14" width="6" height="4" rx="1.2"/>
+      </symbol>
+      <symbol id="i-align-center" viewBox="0 0 24 24">
+        <path d="M12 3v18"/><rect x="5" y="6" width="14" height="4" rx="1.2"/><rect x="8" y="14" width="8" height="4" rx="1.2"/>
+      </symbol>
+      <symbol id="i-align-right" viewBox="0 0 24 24">
+        <path d="M20 3v18"/><rect x="6" y="6" width="10" height="4" rx="1.2"/><rect x="10" y="14" width="6" height="4" rx="1.2"/>
+      </symbol>
+      <symbol id="i-align-top" viewBox="0 0 24 24">
+        <path d="M3 4h18"/><rect x="6" y="8" width="4" height="10" rx="1.2"/><rect x="14" y="8" width="4" height="6" rx="1.2"/>
+      </symbol>
+      <symbol id="i-align-middle" viewBox="0 0 24 24">
+        <path d="M3 12h18"/><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="8" width="4" height="8" rx="1.2"/>
+      </symbol>
+      <symbol id="i-align-bottom" viewBox="0 0 24 24">
+        <path d="M3 20h18"/><rect x="6" y="6" width="4" height="10" rx="1.2"/><rect x="14" y="10" width="4" height="6" rx="1.2"/>
+      </symbol>
+      <symbol id="i-help" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.7 2.7 0 0 1 5.2 1c0 1.7-2.4 1.8-2.4 3.5"/><circle cx="12.3" cy="17.3" r=".9" fill="currentColor" stroke="none"/>
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18"/>
+      </symbol>
+      <symbol id="i-rotate" viewBox="0 0 24 24">
+        <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 4.5v5h-5"/>
+      </symbol>
+      <symbol id="i-link" viewBox="0 0 24 24">
+        <path d="M10 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 1 0-5-5l-1.2 1.2"/><path d="M14 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 1 0 5 5l1.2-1.2"/>
+      </symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/>
+      </symbol>
+      <symbol id="i-shapes" viewBox="0 0 24 24">
+        <rect x="3" y="8" width="9" height="9" rx="1.8"/><circle cx="16.5" cy="16.5" r="4.5"/><path d="M15.5 3.5 20 10h-9l4.5-6.5Z"/>
+      </symbol>
+      <symbol id="i-pointer-plus" viewBox="0 0 24 24">
+        <path d="M4 3.5 16 11l-5 1-2 4.8L4 3.5Z"/><path d="M18 4v6M15 7h6"/>
+      </symbol>
+      <symbol id="i-new" viewBox="0 0 24 24">
+        <path d="M5 3h9l4 4v14H5V3Z"/><path d="M14 3v5h4"/><path d="M11 12v5M8.5 14.5h5"/>
+      </symbol>
+      <symbol id="i-cube" viewBox="0 0 24 24">
+        <path d="m12 2.8 8 4.4v9.6l-8 4.4-8-4.4V7.2l8-4.4Z"/><path d="m4 7.2 8 4.6 8-4.6M12 11.8v9.4"/>
+      </symbol>
+      <symbol id="i-sphere" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.8"/><ellipse cx="12" cy="12" rx="4" ry="8.8"/><path d="M3.2 12h17.6"/>
+      </symbol>
+      <symbol id="i-cylinder" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="6" rx="6.5" ry="2.6"/><path d="M5.5 6v12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V6"/><path d="M5.5 18c0-1.4 2.9-2.5 6.5-2.5s6.5 1.1 6.5 2.5"/>
+      </symbol>
+      <symbol id="i-cone" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="18.4" rx="6.5" ry="2.4"/><path d="M5.5 18.4 12 3.5l6.5 14.9"/>
+      </symbol>
+      <symbol id="i-torus" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="12" rx="9" ry="5.2"/><ellipse cx="12" cy="12" rx="3.7" ry="1.5"/>
+      </symbol>
+      <symbol id="i-move3d" viewBox="0 0 24 24">
+        <path d="M12 3v18M3 12h18"/><path d="m8.5 6.5 3.5-3.5 3.5 3.5M8.5 17.5l3.5 3.5 3.5-3.5M6.5 8.5 3 12l3.5 3.5M17.5 8.5 21 12l-3.5 3.5"/>
+      </symbol>
+      <symbol id="i-scale3d" viewBox="0 0 24 24">
+        <path d="M4 9V4h5M20 15v5h-5"/><path d="m5 5 5 5M19 19l-5-5"/><rect x="9" y="9" width="6" height="6" rx="1"/>
+      </symbol>
+      <symbol id="i-snap" viewBox="0 0 24 24">
+        <path d="M6 4v7a6 6 0 0 0 12 0V4h-4v7a2 2 0 0 1-4 0V4H6Z"/>
+      </symbol>
+      <symbol id="i-floor" viewBox="0 0 24 24">
+        <path d="M4 20h16M12 4v10"/><path d="m8 11 4 4 4-4"/><path d="M4 16h16" opacity=".35"/>
+      </symbol>
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path d="m4 11 8-7 8 7v9h-5v-6H9v6H4v-9Z"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="app-shell" id="appShell">
+    <header class="topbar">
+      <div class="brand" aria-label="形构工坊 ShapeCraft">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-shape brand-square"></span>
+          <span class="brand-shape brand-circle"></span>
+          <span class="brand-shape brand-tri"></span>
+        </span>
+        <span class="brand-copy"><strong>形构</strong><small>SHAPECRAFT</small></span>
+      </div>
+
+      <div class="doc-area">
+        <input id="docName" class="doc-name" type="text" value="未命名作品" maxlength="48" spellcheck="false" aria-label="作品名称">
+        <div class="save-state" id="saveState" aria-live="polite"><span class="save-dot"></span><span id="saveText">已自动保存</span></div>
+      </div>
+
+      <div class="top-actions">
+        <div class="history-cluster" role="group" aria-label="历史记录">
+          <button class="icon-btn" id="undoBtn" type="button" title="撤销 (Ctrl+Z)" aria-label="撤销" disabled>
+            <svg class="icon"><use href="#i-undo"></use></svg>
+          </button>
+          <button class="icon-btn" id="redoBtn" type="button" title="重做 (Ctrl+Shift+Z)" aria-label="重做" disabled>
+            <svg class="icon"><use href="#i-redo"></use></svg>
+          </button>
+        </div>
+        <button class="icon-btn top-help" id="newBtn" type="button" title="新建空白作品" aria-label="新建空白作品">
+          <svg class="icon"><use href="#i-new"></use></svg>
+        </button>
+        <button class="icon-btn top-help" id="shortcutsBtn" type="button" title="快捷键与帮助" aria-label="快捷键与帮助">
+          <svg class="icon"><use href="#i-help"></use></svg>
+        </button>
+        <button class="btn btn-soft" id="importBtn" type="button" title="导入工程文件 (JSON) 或 SVG 矢量图">
+          <svg class="icon"><use href="#i-upload"></use></svg><span>导入</span>
+        </button>
+        <div class="menu-anchor">
+          <button class="btn btn-primary" id="exportBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="导出作品" title="导出 SVG、PNG 或工程文件">
+            <svg class="icon"><use href="#i-download"></use></svg><span>导出</span><svg class="icon icon-chevron"><use href="#i-chevron-down"></use></svg>
+          </button>
+          <div class="dropdown export-menu" id="exportMenu" role="menu" hidden>
+            <div id="export2dGroup">
+              <button type="button" class="menu-item" data-export="svg" role="menuitem">
+                <span class="menu-icon menu-icon-svg">SVG</span>
+                <span class="menu-copy"><strong>SVG 矢量图</strong><small>无限缩放，适合印刷与继续编辑</small></span>
+              </button>
+              <button type="button" class="menu-item" data-export="png" role="menuitem">
+                <span class="menu-icon menu-icon-png">PNG</span>
+                <span class="menu-copy"><strong>PNG 图片</strong><small>2× 高清位图，带画板背景</small></span>
+              </button>
+            </div>
+            <div id="export3dGroup" hidden>
+              <button type="button" class="menu-item" data-export="glb" role="menuitem">
+                <span class="menu-icon menu-icon-glb">GLB</span>
+                <span class="menu-copy"><strong>GLB 3D 模型</strong><small>保留材质、层级与空间变换</small></span>
+              </button>
+              <button type="button" class="menu-item" data-export="png3d" role="menuitem">
+                <span class="menu-icon menu-icon-png">PNG</span>
+                <span class="menu-copy"><strong>3D 快照</strong><small>2× 高清空间渲染图</small></span>
+              </button>
+            </div>
+            <div class="menu-sep"></div>
+            <button type="button" class="menu-item" data-export="json" role="menuitem">
+              <span class="menu-icon menu-icon-json">{ }</span>
+              <span class="menu-copy"><strong>工程文件</strong><small>.json · 同时保存 2D 与 3D 场景</small></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="studio">
+      <aside class="toolrail" aria-label="绘图工具">
+        <div class="toolrail-top">
+          <div class="tool-set" id="tools2d">
+            <span class="toolrail-label">工具</span>
+            <button class="tool-btn is-active" type="button" data-tool="select" title="选择 / 移动 (V)">
+              <svg class="icon"><use href="#i-select"></use></svg><span>选择</span><kbd>V</kbd>
+            </button>
+            <div class="tool-sep"></div>
+            <button class="tool-btn" type="button" data-tool="rect" title="矩形 (R)">
+              <svg class="icon"><use href="#i-rect"></use></svg><span>矩形</span><kbd>R</kbd>
+            </button>
+            <button class="tool-btn" type="button" data-tool="ellipse" title="椭圆 (O)">
+              <svg class="icon"><use href="#i-ellipse"></use></svg><span>椭圆</span><kbd>O</kbd>
+            </button>
+            <button class="tool-btn" type="button" data-tool="triangle" title="三角形 (T)">
+              <svg class="icon"><use href="#i-triangle"></use></svg><span>三角</span><kbd>T</kbd>
+            </button>
+            <button class="tool-btn" type="button" data-tool="star" title="星形 (S)">
+              <svg class="icon"><use href="#i-star"></use></svg><span>星形</span><kbd>S</kbd>
+            </button>
+            <button class="tool-btn" type="button" data-tool="polygon" title="多边形 (P)">
+              <svg class="icon"><use href="#i-polygon"></use></svg><span>多边形</span><kbd>P</kbd>
+            </button>
+          </div>
+          <div class="tool-set" id="tools3d" hidden>
+            <span class="toolrail-label">3D 对象</span>
+            <button class="tool-btn" type="button" data-add3d="box" title="创建立方体">
+              <svg class="icon"><use href="#i-cube"></use></svg><span>立方体</span>
+            </button>
+            <button class="tool-btn" type="button" data-add3d="sphere" title="创建球体">
+              <svg class="icon"><use href="#i-sphere"></use></svg><span>球体</span>
+            </button>
+            <button class="tool-btn" type="button" data-add3d="cylinder" title="创建圆柱">
+              <svg class="icon"><use href="#i-cylinder"></use></svg><span>圆柱</span>
+            </button>
+            <button class="tool-btn" type="button" data-add3d="cone" title="创建圆锥">
+              <svg class="icon"><use href="#i-cone"></use></svg><span>圆锥</span>
+            </button>
+            <button class="tool-btn" type="button" data-add3d="torus" title="创建圆环">
+              <svg class="icon"><use href="#i-torus"></use></svg><span>圆环</span>
+            </button>
+          </div>
+        </div>
+        <div class="toolrail-bottom">
+          <button class="tool-btn tool-btn-quiet" type="button" id="exampleBtn" title="载入示例构图">
+            <svg class="icon"><use href="#i-shapes"></use></svg><span>示例</span>
+          </button>
+          <button class="tool-btn tool-btn-quiet" type="button" id="helpRailBtn" title="快捷键与帮助">
+            <svg class="icon"><use href="#i-help"></use></svg><span>帮助</span>
+          </button>
+        </div>
+      </aside>
+
+      <section class="canvas-shell" id="canvasShell" aria-label="设计画布">
+        <div class="canvas-surface" id="canvasSurface">
+          <svg id="stageSvg" class="stage-svg" xmlns="http://www.w3.org/2000/svg" aria-label="画板">
+            <g id="worldGroup">
+              <rect id="artboardRect" class="artboard" x="0" y="0" width="1200" height="800" fill="#FFFFFF"></rect>
+              <g id="sceneGroup"></g>
+            </g>
+          </svg>
+          <svg id="overlaySvg" class="overlay-svg" aria-hidden="true">
+            <g id="overlayGroup"></g>
+          </svg>
+          <div class="handles-layer" id="handlesLayer"></div>
+          <div class="artboard-badge" id="artboardBadge"><span class="badge-page">01</span><span>画板</span><span class="badge-divider"></span><span id="artboardBadgeSize">1200 × 800</span></div>
+
+          <div class="three-viewport" id="threeViewport" hidden>
+            <div class="three-backdrop" id="threeBackdrop"></div>
+            <div class="three-canvas-host" id="threeCanvasHost"></div>
+
+            <div class="three-empty" id="threeEmpty">
+              <div class="three-empty-card">
+                <div class="three-empty-art" aria-hidden="true">
+                  <span class="tea tea-cube"></span>
+                  <span class="tea tea-sphere"></span>
+                  <span class="tea tea-ring"></span>
+                  <span class="tea tea-spark">✦</span>
+                </div>
+                <h1>在三维空间中构建</h1>
+                <p>添加体块，用控制轴移动、旋转与缩放，<br>像搭建场景一样组合你的立体构成。</p>
+                <div class="empty-actions">
+                  <button type="button" class="quick-shape" data-add3d="box"><svg class="icon"><use href="#i-cube"></use></svg>立方体</button>
+                  <button type="button" class="quick-shape" data-add3d="sphere"><svg class="icon"><use href="#i-sphere"></use></svg>球体</button>
+                  <button type="button" class="quick-shape" data-add3d="torus"><svg class="icon"><use href="#i-torus"></use></svg>圆环</button>
+                </div>
+                <button type="button" class="text-btn" id="threeExampleBtn">载入 3D 示例场景 <span aria-hidden="true">→</span></button>
+              </div>
+            </div>
+
+            <div class="three-chip"><span class="three-live"></span>3D 工作区</div>
+            <div class="three-status" id="threeStatus" aria-live="polite">未选择对象</div>
+            <div class="three-hint"><kbd>左键</kbd> 旋转 <i></i><kbd>右键</kbd> 平移 <i></i><kbd>滚轮</kbd> 缩放</div>
+
+            <div class="three-toolbar" role="toolbar" aria-label="3D 变换工具">
+              <div class="three-transform-switch" role="group" aria-label="变换模式">
+                <button type="button" class="three-tool is-active" data-transform-mode="translate" title="移动 (W)">
+                  <svg class="icon"><use href="#i-move3d"></use></svg><span>移动</span><kbd>W</kbd>
+                </button>
+                <button type="button" class="three-tool" data-transform-mode="rotate" title="旋转 (E)">
+                  <svg class="icon"><use href="#i-rotate"></use></svg><span>旋转</span><kbd>E</kbd>
+                </button>
+                <button type="button" class="three-tool" data-transform-mode="scale" title="缩放 (R)">
+                  <svg class="icon"><use href="#i-scale3d"></use></svg><span>缩放</span><kbd>R</kbd>
+                </button>
+              </div>
+              <span class="three-toolbar-sep"></span>
+              <button type="button" class="three-tool three-tool-quiet is-on" id="threeSnapBtn" title="网格与角度吸附" aria-pressed="true">
+                <svg class="icon"><use href="#i-snap"></use></svg><span>吸附</span>
+              </button>
+              <button type="button" class="three-tool three-tool-quiet" id="threeFrameBtn" title="聚焦所选 (F)" aria-label="聚焦所选">
+                <svg class="icon"><use href="#i-fit"></use></svg><span>聚焦</span>
+              </button>
+              <button type="button" class="three-tool three-tool-quiet" id="threeResetBtn" title="重置视角" aria-label="重置视角">
+                <svg class="icon"><use href="#i-home"></use></svg><span>视角</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="mode-switch" id="modeSwitch" role="group" aria-label="编辑模式">
+            <button type="button" class="is-active" data-mode="2d">2D 平面</button>
+            <button type="button" data-mode="3d">3D 空间<span class="mode-new">NEW</span></button>
+          </div>
+
+          <div class="empty-state" id="emptyState">
+            <div class="empty-card">
+              <div class="empty-art" aria-hidden="true">
+                <span class="ea ea-square"></span>
+                <span class="ea ea-circle"></span>
+                <span class="ea ea-tri"></span>
+                <span class="ea ea-star">✦</span>
+              </div>
+              <h1>从基础图形开始</h1>
+              <p>在画板上拖动创建图形，拉伸、缩放、旋转，<br>再把灵感组合成完整的构图。</p>
+              <div class="empty-actions">
+                <button type="button" class="quick-shape" data-quick="rect"><svg class="icon"><use href="#i-rect"></use></svg>矩形</button>
+                <button type="button" class="quick-shape" data-quick="ellipse"><svg class="icon"><use href="#i-ellipse"></use></svg>椭圆</button>
+                <button type="button" class="quick-shape" data-quick="star"><svg class="icon"><use href="#i-star"></use></svg>星形</button>
+              </div>
+              <button type="button" class="text-btn" id="emptyExampleBtn">或者，看看示例构图 <span aria-hidden="true">→</span></button>
+            </div>
+          </div>
+
+          <div class="canvas-floating">
+            <div class="zoom-control" role="group" aria-label="缩放">
+              <button type="button" class="zoom-btn" data-zoom="out" title="缩小 (Ctrl -)" aria-label="缩小"><svg class="icon"><use href="#i-minus"></use></svg></button>
+              <button type="button" class="zoom-value" id="zoomValue" title="点击恢复 100%">100%</button>
+              <button type="button" class="zoom-btn" data-zoom="in" title="放大 (Ctrl +)" aria-label="放大"><svg class="icon"><use href="#i-plus"></use></svg></button>
+              <span class="zoom-sep"></span>
+              <button type="button" class="zoom-btn" id="zoomFit" title="适应画板 (Shift+1)" aria-label="适应画板"><svg class="icon"><use href="#i-fit"></use></svg></button>
+            </div>
+            <div class="canvas-hint">
+              <span><kbd>Shift</kbd> 等比</span><i></i><span><kbd>Alt</kbd> 中心缩放</span><i></i><span><kbd>空格</kbd> 平移</span><i></i><span><kbd>滚轮</kbd> 缩放</span>
+            </div>
+          </div>
+
+          <div class="size-badge" id="sizeBadge" hidden></div>
+          <div class="angle-badge" id="angleBadge" hidden></div>
+        </div>
+      </section>
+
+      <aside class="inspector" aria-label="属性与图层">
+        <div class="inspector-scroll" id="inspectorScroll"></div>
+        <section class="layers-panel">
+          <header class="layers-head">
+            <div class="layers-title">图层 <span id="layerCount">0</span></div>
+            <button type="button" class="mini-btn" id="cleanEmptyBtn" title="删除隐藏或空组">整理</button>
+          </header>
+          <div class="layers-list" id="layersList"></div>
+          <div class="layers-foot" id="layersFoot">拖动图层可调整前后顺序</div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <div class="context-menu" id="contextMenu" role="menu" hidden></div>
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+  <div class="drop-overlay" id="dropOverlay" hidden><div class="drop-card"><svg class="icon"><use href="#i-upload"></use></svg><strong>松开以导入作品</strong><span>支持 ShapeCraft 工程、JSON 与 SVG</span></div></div>
+
+  <div class="modal-backdrop" id="shortcutsModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+      <header class="modal-head">
+        <div><span class="modal-kicker">QUICK GUIDE</span><h2 id="shortcutsTitle">快捷键与使用提示</h2></div>
+        <button type="button" class="icon-btn" id="closeShortcuts" aria-label="关闭"><svg class="icon"><use href="#i-close"></use></svg></button>
+      </header>
+      <div class="shortcut-columns">
+        <section>
+          <h3>工具</h3>
+          <div class="shortcut-row"><span>选择 / 移动</span><kbd>V</kbd></div>
+          <div class="shortcut-row"><span>矩形</span><kbd>R</kbd></div>
+          <div class="shortcut-row"><span>椭圆</span><kbd>O</kbd></div>
+          <div class="shortcut-row"><span>三角形 / 星形 / 多边形</span><span class="kbd-group"><kbd>T</kbd><kbd>S</kbd><kbd>P</kbd></span></div>
+          <div class="shortcut-row"><span>平移画布</span><span class="kbd-group"><kbd>空格</kbd><kbd>拖动</kbd></span></div>
+        </section>
+        <section>
+          <h3>编辑</h3>
+          <div class="shortcut-row"><span>撤销 / 重做</span><span class="kbd-group"><kbd>Ctrl Z</kbd><kbd>Ctrl ⇧ Z</kbd></span></div>
+          <div class="shortcut-row"><span>复制图形</span><kbd>Ctrl D</kbd></div>
+          <div class="shortcut-row"><span>组合 / 取消组合</span><span class="kbd-group"><kbd>Ctrl G</kbd><kbd>Ctrl ⇧ G</kbd></span></div>
+          <div class="shortcut-row"><span>删除所选</span><kbd>Del</kbd></div>
+          <div class="shortcut-row"><span>全选</span><kbd>Ctrl A</kbd></div>
+        </section>
+        <section>
+          <h3>变换</h3>
+          <div class="shortcut-row"><span>等比缩放</span><span class="kbd-group"><kbd>Shift</kbd><kbd>拖动角点</kbd></span></div>
+          <div class="shortcut-row"><span>以中心缩放</span><span class="kbd-group"><kbd>Alt</kbd><kbd>拖动</kbd></span></div>
+          <div class="shortcut-row"><span>旋转吸附 15°</span><span class="kbd-group"><kbd>Shift</kbd><kbd>旋转</kbd></span></div>
+          <div class="shortcut-row"><span>微调 / 快速移动</span><span class="kbd-group"><kbd>方向键</kbd><kbd>⇧ 方向键</kbd></span></div>
+        </section>
+        <section>
+          <h3>3D 空间</h3>
+          <div class="shortcut-row"><span>移动 / 旋转 / 缩放</span><span class="kbd-group"><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd></span></div>
+          <div class="shortcut-row"><span>聚焦所选</span><kbd>F</kbd></div>
+          <div class="shortcut-row"><span>旋转 / 平移视角</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
+          <div class="shortcut-row"><span>适应 3D 场景</span><kbd>Shift 1</kbd></div>
+          <div class="shortcut-row"><span>切换模式</span><span class="kbd-group"><kbd>2D/3D</kbd><kbd>顶部开关</kbd></span></div>
+        </section>
+        <section>
+          <h3>文件</h3>
+          <div class="shortcut-row"><span>导出工程</span><kbd>Ctrl S</kbd></div>
+          <div class="shortcut-row"><span>重置缩放</span><kbd>Ctrl 0</kbd></div>
+          <div class="shortcut-row"><span>适应画板</span><kbd>Shift 1</kbd></div>
+          <div class="shortcut-row"><span>取消选择 / 关闭</span><kbd>Esc</kbd></div>
+          <div class="shortcut-row"><span>帮助</span><kbd>?</kbd></div>
+        </section>
+      </div>
+      <footer class="modal-foot">
+        <p>提示：顶部「2D 平面 / 3D 空间」开关可随时切换模式；所有修改都会自动保存。</p>
+        <button type="button" class="btn btn-soft" id="modalExampleBtn">载入示例场景</button>
+      </footer>
+    </div>
+  </div>
+
+  <input type="file" id="fileInput" accept=".json,.shapecraft,.svg,application/json,image/svg+xml" hidden>
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/OrbitControls.js"></script>
+  <script src="vendor/TransformControls.js"></script>
+  <script src="vendor/GLTFExporter.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
