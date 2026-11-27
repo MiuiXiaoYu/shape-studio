@@ -162,6 +162,15 @@
       <symbol id="i-home" viewBox="0 0 24 24">
         <path d="m4 11 8-7 8 7v9h-5v-6H9v6H4v-9Z"/>
       </symbol>
+      <symbol id="i-template" viewBox="0 0 24 24">
+        <path d="M3.5 6.5h6l2 2h9v10h-17v-12Z"/><path d="M12 11v5M9.5 13.5h5"/>
+      </symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24">
+        <path d="m9 3 6 6-2 2 4 4-1.5 1.5-4-4-2 2-6-6L5 8 9 4l0-1Z"/><path d="m7.5 15.5-4 4"/>
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>
+      </symbol>
     </defs>
   </svg>
 
@@ -258,6 +267,14 @@
             <button class="tool-btn" type="button" data-tool="polygon" title="多边形 (P)">
               <svg class="icon"><use href="#i-polygon"></use></svg><span>多边形</span><kbd>P</kbd>
             </button>
+            <div class="tool-sep"></div>
+            <div class="custom-rail-group" id="customRail2d" data-custom-rail="2d">
+              <button type="button" class="tool-btn tool-btn-custom" id="customBtn2d" data-custom-open="2d" title="自定义模板：悬停预览，点击管理">
+                <svg class="icon"><use href="#i-template"></use></svg><span>自定义</span>
+                <span class="custom-count" id="customCount2d" hidden>0</span>
+              </button>
+              <div class="custom-pinned" id="customPinned2d"></div>
+            </div>
           </div>
           <div class="tool-set" id="tools3d" hidden>
             <span class="toolrail-label" id="tools3dLabel">3D 对象</span>
@@ -276,6 +293,14 @@
             <button class="tool-btn" type="button" data-add3d="torus" title="创建圆环">
               <svg class="icon"><use href="#i-torus"></use></svg><span>圆环</span>
             </button>
+            <div class="tool-sep" id="customSep3d"></div>
+            <div class="custom-rail-group" id="customRail3d" data-custom-rail="3d">
+              <button type="button" class="tool-btn tool-btn-custom" id="customBtn3d" data-custom-open="3d" title="自定义模板：悬停预览，点击管理">
+                <svg class="icon"><use href="#i-template"></use></svg><span>自定义</span>
+                <span class="custom-count" id="customCount3d" hidden>0</span>
+              </button>
+              <div class="custom-pinned" id="customPinned3d"></div>
+            </div>
           </div>
         </div>
         <div class="toolrail-bottom">
@@ -328,13 +353,41 @@
             <div class="three-chip"><span class="three-live"></span>3D 工作区</div>
 
             <div class="mc-panel" id="mcPanel" hidden>
-              <span class="mc-mark">MC</span>
-              <span class="mc-color" id="mcColorDot" aria-hidden="true"></span>
-              <span class="mc-panel-copy">
-                <strong id="mcTypeLabel">未选择方块</strong>
-                <small>左键破坏 · 右键放置</small>
-              </span>
-              <button type="button" class="mc-clear" id="mcClearBtn" disabled>取消选择</button>
+              <div class="mc-panel-main">
+                <span class="mc-mark">MC</span>
+                <span class="mc-preview-slot" id="mcPreviewSlot" aria-hidden="true">
+                  <canvas id="mcPreviewCanvas" class="mc-preview-canvas" width="80" height="80"></canvas>
+                  <img id="mcCustomThumb" class="mc-custom-thumb" alt="">
+                  <span class="mc-color" id="mcColorDot"></span>
+                </span>
+                <span class="mc-panel-copy">
+                  <strong id="mcTypeLabel">未选择方块</strong>
+                  <small>指向高亮 · 左键破坏 · 右键放置</small>
+                </span>
+                <button type="button" class="mc-clear" id="mcClearBtn" disabled>取消选择</button>
+              </div>
+              <div class="mc-panel-tools">
+                <div class="mc-mode-switch" id="mcPlacementSwitch" data-mode="snap" role="radiogroup" aria-label="MC 放置模式">
+                  <span class="mc-mode-thumb" aria-hidden="true"></span>
+                  <button type="button" class="mc-mode-option is-active" data-mc-mode="snap" role="radio" aria-checked="true" title="吸附模式：以放置面为地面">
+                    <svg class="icon"><use href="#i-snap"></use></svg><span>吸附</span>
+                  </button>
+                  <button type="button" class="mc-mode-option" data-mc-mode="rotate" role="radio" aria-checked="false" title="旋转模式：按 90° 调整朝向">
+                    <svg class="icon"><use href="#i-rotate"></use></svg><span>旋转</span>
+                  </button>
+                </div>
+                <div class="mc-orientation" id="mcOrientation" hidden>
+                  <button type="button" class="mc-axis" data-mc-rotate="x" title="绕 X 轴旋转 90°">X0</button>
+                  <button type="button" class="mc-axis" data-mc-rotate="y" title="绕 Y 轴旋转 90°">Y0</button>
+                  <button type="button" class="mc-axis" data-mc-rotate="z" title="绕 Z 轴旋转 90°">Z0</button>
+                  <button type="button" class="mc-axis mc-axis-reset" id="mcRotateReset" title="重置方块朝向" aria-label="重置方块朝向">↺</button>
+                </div>
+                <div class="mc-custom-tools" id="mcCustomTools" hidden>
+                  <span class="mc-custom-label">自定义物块</span>
+                  <span class="mc-custom-scale" id="mcCustomScale">1 格</span>
+                  <button type="button" class="mc-custom-settings" id="mcCustomSettingsBtn" title="打开模板设置">设置</button>
+                </div>
+              </div>
             </div>
 
             <div class="three-status" id="threeStatus" aria-live="polite">未选择对象</div>
@@ -425,6 +478,15 @@
     </main>
   </div>
 
+  <div class="custom-popover" id="customPopover" role="dialog" aria-label="自定义图形模板" hidden>
+    <div class="custom-popover-head">
+      <span>自定义模板 <b id="customPopoverCount">0</b></span>
+      <button type="button" class="mini-btn" id="customPopoverManage">管理</button>
+    </div>
+    <div class="custom-popover-list" id="customPopoverList"></div>
+    <div class="custom-popover-foot" id="customPopoverFoot"></div>
+  </div>
+
   <div class="context-menu" id="contextMenu" role="menu" hidden></div>
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
   <div class="drop-overlay" id="dropOverlay" hidden><div class="drop-card"><svg class="icon"><use href="#i-upload"></use></svg><strong>松开以导入作品</strong><span>支持 ShapeCraft 工程、JSON 与 SVG</span></div></div>
@@ -465,6 +527,7 @@
           <div class="shortcut-row"><span>聚焦所选</span><kbd>F</kbd></div>
           <div class="shortcut-row"><span>普通 3D 视角</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
           <div class="shortcut-row"><span>MC 破坏 / 放置</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
+          <div class="shortcut-row"><span>MC 转向 90°（旋转模式）</span><span class="kbd-group"><kbd>X</kbd><kbd>Y</kbd><kbd>Z</kbd></span></div>
           <div class="shortcut-row"><span>MC 旋转 / 平移</span><span class="kbd-group"><kbd>左键拖动</kbd><kbd>中键</kbd></span></div>
           <div class="shortcut-row"><span>适应 3D 场景</span><kbd>Shift 1</kbd></div>
           <div class="shortcut-row"><span>切换模式</span><span class="kbd-group"><kbd>2D/3D</kbd><kbd>顶部开关</kbd></span></div>
@@ -481,6 +544,48 @@
       <footer class="modal-foot">
         <p>提示：顶部「2D 平面 / 3D 空间」开关可随时切换模式；所有修改都会自动保存。</p>
         <button type="button" class="btn btn-soft" id="modalExampleBtn">载入示例场景</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="modal-backdrop template-backdrop" id="templateModal" hidden>
+    <div class="modal template-modal" role="dialog" aria-modal="true" aria-labelledby="templateTitle">
+      <header class="modal-head template-modal-head">
+        <div>
+          <span class="modal-kicker">CUSTOM LIBRARY</span>
+          <h2 id="templateTitle">自定义图形模板</h2>
+        </div>
+        <div class="template-head-actions">
+          <button type="button" class="btn btn-soft" id="templateNewBtn"><svg class="icon"><use href="#i-plus"></use></svg>从当前选中新建</button>
+          <button type="button" class="icon-btn" id="templateCloseBtn" aria-label="关闭"><svg class="icon"><use href="#i-close"></use></svg></button>
+        </div>
+      </header>
+      <div class="template-body">
+        <section class="template-library" aria-label="模板列表">
+          <div class="template-library-tools">
+            <label class="template-search">
+              <svg class="icon"><use href="#i-search"></use></svg>
+              <input type="search" id="templateSearch" placeholder="搜索模板名称或备注" spellcheck="false" aria-label="搜索模板">
+            </label>
+            <div class="template-filters" id="templateFilters" role="group" aria-label="模板类型筛选">
+              <button type="button" data-template-filter="all" class="is-active">全部</button>
+              <button type="button" data-template-filter="2d">2D</button>
+              <button type="button" data-template-filter="3d">3D</button>
+            </div>
+          </div>
+          <div class="template-grid" id="templateGrid"></div>
+          <div class="template-empty" id="templateEmpty" hidden>
+            <span class="template-empty-icon"><svg class="icon"><use href="#i-template"></use></svg></span>
+            <strong id="templateEmptyTitle">还没有自定义模板</strong>
+            <p id="templateEmptyCopy">在画布或 3D 场景中选中一个图形，点击「存为模板」或「从当前选中新建」。</p>
+            <button type="button" class="btn btn-soft" id="templateEmptyNewBtn">从当前选中新建</button>
+          </div>
+        </section>
+        <aside class="template-detail" id="templateDetail" aria-label="模板详情"></aside>
+      </div>
+      <footer class="modal-foot template-modal-foot">
+        <p>模板保存在本机浏览器，可固定到左侧图形栏；工程文件不会包含模板库。</p>
+        <button type="button" class="btn btn-soft" id="templateDoneBtn">完成</button>
       </footer>
     </div>
   </div>

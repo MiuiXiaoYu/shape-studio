@@ -7,19 +7,20 @@
 
   const STORAGE_KEY = 'shapecraft.workspace.v1';
   const MODE_KEY = 'shapecraft.mode.v1';
+  const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '2.2.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
   const PALETTE = ['#5558E6', '#FF7D5E', '#1FB39A', '#F2B441', '#E45C84', '#3F8EFC', '#8A6CF6'];
   const PALETTE_3D = ['#6467F2', '#FF7D5E', '#22B9A0', '#F2B441', '#E85D9A', '#4F9DF7', '#9578F4'];
   const PRIMITIVES_3D = {
-    box: { label: '立方体', icon: 'i-cube', restHeight: 0.8, blockMax: 1.6, blockHeight: 1.6, blockColor: '#6467F2' },
-    sphere: { label: '球体', icon: 'i-sphere', restHeight: 1, blockMax: 2, blockHeight: 2, blockColor: '#FF7D5E' },
-    cylinder: { label: '圆柱', icon: 'i-cylinder', restHeight: 0.9, blockMax: 1.8, blockHeight: 1.8, blockColor: '#22B9A0' },
-    cone: { label: '圆锥', icon: 'i-cone', restHeight: 1, blockMax: 2, blockHeight: 2, blockColor: '#F2B441' },
-    torus: { label: '圆环', icon: 'i-torus', restHeight: 0.34, blockMax: 2.36, blockHeight: 0.64, blockColor: '#E85D9A' }
+    box: { label: '立方体', icon: 'i-cube', restHeight: 0.8, blockDims: [1.6, 1.6, 1.6], blockColor: '#6467F2' },
+    sphere: { label: '球体', icon: 'i-sphere', restHeight: 1, blockDims: [2, 2, 2], blockColor: '#FF7D5E' },
+    cylinder: { label: '圆柱', icon: 'i-cylinder', restHeight: 0.9, blockDims: [1.56, 1.8, 1.56], blockColor: '#22B9A0' },
+    cone: { label: '圆锥', icon: 'i-cone', restHeight: 1, blockDims: [2, 2, 2], blockColor: '#F2B441' },
+    torus: { label: '圆环', icon: 'i-torus', restHeight: 0.34, blockDims: [2.36, 0.64, 2.36], blockColor: '#E85D9A' }
   };
   const MC_BLOCK_FIT = 1;
   const MATERIAL_PRESETS_3D = {
@@ -265,6 +266,32 @@
     tools3d: $('#tools3d'),
     tools3dLabel: $('#tools3dLabel'),
     add3dButtons: $$('[data-add3d]'),
+    customRail2d: $('#customRail2d'),
+    customRail3d: $('#customRail3d'),
+    customSep3d: $('#customSep3d'),
+    customBtn2d: $('#customBtn2d'),
+    customBtn3d: $('#customBtn3d'),
+    customCount2d: $('#customCount2d'),
+    customCount3d: $('#customCount3d'),
+    customPinned2d: $('#customPinned2d'),
+    customPinned3d: $('#customPinned3d'),
+    customPopover: $('#customPopover'),
+    customPopoverCount: $('#customPopoverCount'),
+    customPopoverList: $('#customPopoverList'),
+    customPopoverFoot: $('#customPopoverFoot'),
+    customPopoverManage: $('#customPopoverManage'),
+    templateModal: $('#templateModal'),
+    templateCloseBtn: $('#templateCloseBtn'),
+    templateNewBtn: $('#templateNewBtn'),
+    templateSearch: $('#templateSearch'),
+    templateFilters: $('#templateFilters'),
+    templateGrid: $('#templateGrid'),
+    templateEmpty: $('#templateEmpty'),
+    templateEmptyTitle: $('#templateEmptyTitle'),
+    templateEmptyCopy: $('#templateEmptyCopy'),
+    templateEmptyNewBtn: $('#templateEmptyNewBtn'),
+    templateDetail: $('#templateDetail'),
+    templateDoneBtn: $('#templateDoneBtn'),
     threeViewport: $('#threeViewport'),
     threeBackdrop: $('#threeBackdrop'),
     threeCanvasHost: $('#threeCanvasHost'),
@@ -277,6 +304,17 @@
     mcTypeLabel: $('#mcTypeLabel'),
     mcClearBtn: $('#mcClearBtn'),
     mcColorDot: $('#mcColorDot'),
+    mcPreviewSlot: $('#mcPreviewSlot'),
+    mcPreviewCanvas: $('#mcPreviewCanvas'),
+    mcCustomThumb: $('#mcCustomThumb'),
+    mcCustomTools: $('#mcCustomTools'),
+    mcCustomScale: $('#mcCustomScale'),
+    mcCustomSettingsBtn: $('#mcCustomSettingsBtn'),
+    mcPlacementSwitch: $('#mcPlacementSwitch'),
+    mcModeOptions: $$('[data-mc-mode]'),
+    mcOrientation: $('#mcOrientation'),
+    mcRotateButtons: $$('[data-mc-rotate]'),
+    mcRotateReset: $('#mcRotateReset'),
     threeTransformButtons: $$('[data-transform-mode]'),
     threeSnapBtn: $('#threeSnapBtn'),
     threeFrameBtn: $('#threeFrameBtn'),
@@ -337,8 +375,30 @@
   let threeGestureBefore3D = [];
   let threeFirstEntry = true;
   let threeResizeObserver = null;
+  let threeMcHighlight = null;
+  let mcThumbRenderer = null;
+  let mcThumbScene = null;
+  let mcThumbCamera = null;
+  let mcThumbMesh = null;
+  let mcThumbType = null;
+  let mcThumbFailed = false;
+  let mcPointer = { x: 0, y: 0, inside: false };
+  let mcHoverDirty = false;
   let mcMode = false;
   let mcBlockType = null;
+  let mcTemplateId = null;
+  let mcPlacementMode = 'snap';
+  let mcManualRotation = { x: 0, y: 0, z: 0 };
+  let templates = [];
+  let activeTemplateId = null;
+  let templateFilter = 'all';
+  let templateQuery = '';
+  let templateThumbRenderer = null;
+  const templateThumbCache = new Map();
+  let customPopoverMode = null;
+  let customPopoverTimer = null;
+  let templateMetaTimer = null;
+  let templateStorageWarned = false;
 
   /* ------------------------------------------------------------------ *
    * Document & node modelling
@@ -1538,6 +1598,7 @@
           <button type="button" class="action-btn" data-action="duplicate"><svg class="icon"><use href="#i-copy"></use></svg>复制</button>
           <button type="button" class="action-btn" data-action="fit-selection"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
           <button type="button" class="action-btn${node.type === 'group' ? ' is-accent' : ''}" data-action="${node.type === 'group' ? 'ungroup' : 'center-canvas'}"><svg class="icon"><use href="#${actionIcon}"></use></svg>${actionLabel}</button>
+          <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除</button>
         </div>
       </div>`;
@@ -1578,6 +1639,8 @@
           <button type="button" class="action-btn is-accent" data-action="group"><svg class="icon"><use href="#i-group"></use></svg>组合</button>
           <button type="button" class="action-btn" data-action="duplicate"><svg class="icon"><use href="#i-copy"></use></svg>复制所选</button>
           <button type="button" class="action-btn" data-action="fit-selection"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
+          <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
+          <button type="button" class="action-btn" data-action="merge-template" title="将所选图形组合为一个整体并保存到自定义模板"><svg class="icon"><use href="#i-template"></use></svg>合并为整体</button>
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除所选</button>
         </div>
       </div>
@@ -2223,6 +2286,7 @@
     if (drag) cancelActiveGesture();
     flushPendingNudge();
     closeMenus();
+    hideCustomPopover();
     mode = nextMode;
     if (mode !== '3d' && mcMode) {
       mcMode = false;
@@ -2339,6 +2403,12 @@
       orbit.maxDistance = 36;
       orbit.maxPolarAngle = Math.PI * 0.495;
       orbit.update();
+      orbit.addEventListener('change', () => {
+        if (mcMode) {
+          mcHoverDirty = true;
+          updateMCThumb();
+        }
+      });
 
       scene.add(new THREE.HemisphereLight(0xffffff, 0x8c93a2, 0.42));
       const keyLight = new THREE.DirectionalLight(0xfff3e5, 1.22);
@@ -2397,6 +2467,9 @@
       helperGroup.name = 'Selection helpers';
       scene.add(helperGroup);
 
+      const mcHighlight = createMCHighlight();
+      scene.add(mcHighlight);
+
       const transform = new THREE.TransformControls(camera, renderer.domElement);
       transform.setSize(0.82);
       transform.space = 'world';
@@ -2413,6 +2486,7 @@
       threeTransform = transform;
       threeRoot = root;
       threeHelperGroup = helperGroup;
+      threeMcHighlight = mcHighlight;
       threeGridGroup = gridGroup;
       threeShadowPlane = shadowPlane;
       threeDirLight = keyLight;
@@ -2420,8 +2494,12 @@
 
       renderer.domElement.addEventListener('pointerdown', onThreePointerDown);
       renderer.domElement.addEventListener('pointerup', onThreePointerUp);
+      renderer.domElement.addEventListener('pointermove', onThreePointerMove);
+      renderer.domElement.addEventListener('pointerleave', onThreePointerLeave);
       renderer.domElement.addEventListener('pointercancel', () => {
         threePointerDown = null;
+        mcPointer.inside = false;
+        if (mcMode) mcHoverDirty = true;
       });
       renderer.domElement.addEventListener('webglcontextlost', (event) => {
         event.preventDefault();
@@ -2463,6 +2541,7 @@
     threeRenderer.setSize(width, height, false);
     threeCamera.aspect = width / height;
     threeCamera.updateProjectionMatrix();
+    if (mcMode) mcHoverDirty = true;
   }
 
   function startThreeLoop() {
@@ -2473,6 +2552,10 @@
       threeRafId = window.requestAnimationFrame(tick);
       if (mode !== '3d' || !threeRenderer) return;
       if (threeOrbit && !(threeTransform && threeTransform.dragging)) threeOrbit.update();
+      if (mcMode && mcHoverDirty) {
+        mcHoverDirty = false;
+        updateMCHighlight();
+      }
       threeRenderer.render(threeScene, threeCamera);
     };
     tick();
@@ -2659,9 +2742,15 @@
   function update3DStatus() {
     if (!els.threeStatus || mode !== '3d') return;
     if (mcMode) {
-      els.threeStatus.textContent = mcBlockType
-        ? `MC · ${PRIMITIVES_3D[mcBlockType].label} · 左键破坏 / 右键放置`
-        : 'MC 模式 · 在左侧方块栏选择模型';
+      const template = getMCTemplate();
+      const placementHint = template && !templateFitsSingleBlock(template)
+        ? '顶点吸附'
+        : '可吸附 / 旋转';
+      els.threeStatus.textContent = template
+        ? `MC · 自定义物块 ${template.name} · ${templateMCScaleLabel(template)} · ${placementHint}`
+        : (mcBlockType
+          ? `MC · ${PRIMITIVES_3D[mcBlockType].label} · 左键破坏 / 右键放置`
+          : 'MC 模式 · 在左侧方块栏选择模型或自定义物块');
       return;
     }
     const nodes = selected3DNodes();
@@ -2722,8 +2811,313 @@
 
   function mcBlockMetrics(type) {
     const primitive = PRIMITIVES_3D[type];
-    const scale = MC_BLOCK_FIT / primitive.blockMax;
-    return { scale, height: primitive.blockHeight * scale };
+    const dims = primitive.blockDims;
+    const scale = MC_BLOCK_FIT / Math.max(dims[0], dims[1], dims[2]);
+    const scaledDims = dims.map((dimension) => dimension * scale);
+    return { scale, dims: scaledDims, height: scaledDims[1] };
+  }
+
+  function mcFaceFromNormal(normal) {
+    const ax = Math.abs(normal.x);
+    const ay = Math.abs(normal.y);
+    const az = Math.abs(normal.z);
+    if (ax >= ay && ax >= az) return { axis: 'x', sign: normal.x >= 0 ? 1 : -1 };
+    if (ay >= az) return { axis: 'y', sign: normal.y >= 0 ? 1 : -1 };
+    return { axis: 'z', sign: normal.z >= 0 ? 1 : -1 };
+  }
+
+  function mcTargetFromObjectHit(hit) {
+    const face = mcFaceFromNormal(hit.normal);
+    const inside = hit.point.clone().addScaledVector(hit.normal, -0.03);
+    const cell = {
+      x: Math.floor(inside.x),
+      y: Math.floor(inside.y),
+      z: Math.floor(inside.z)
+    };
+    cell[face.axis] += face.sign;
+    return { cell, face };
+  }
+
+  function mcSnapRotationForFace(face) {
+    if (face.axis === 'x') {
+      return face.sign > 0
+        ? { x: 0, y: 0, z: 270 }
+        : { x: 0, y: 0, z: 90 };
+    }
+    if (face.axis === 'z') {
+      return face.sign > 0
+        ? { x: 90, y: 0, z: 0 }
+        : { x: 270, y: 0, z: 0 };
+    }
+    return face.sign > 0
+      ? { x: 0, y: 0, z: 0 }
+      : { x: 180, y: 0, z: 0 };
+  }
+
+  function mcTargetForHit(hit) {
+    if (hit.kind === 'ground') {
+      return {
+        cell: { x: Math.floor(hit.point.x), y: 0, z: Math.floor(hit.point.z) },
+        face: { axis: 'y', sign: 1 }
+      };
+    }
+    return mcTargetFromObjectHit(hit);
+  }
+
+  function mcComputePlacement(type, target, rotation, snap) {
+    const cell = target.cell;
+    const metrics = mcBlockMetrics(type);
+    const extents = mcOrientedExtents(metrics, rotation);
+    const position = {
+      x: cell.x + 0.5,
+      y: cell.y + 0.5,
+      z: cell.z + 0.5
+    };
+    if (snap) {
+      const plane = target.face.sign > 0
+        ? cell[target.face.axis]
+        : cell[target.face.axis] + 1;
+      position[target.face.axis] =
+        plane + (target.face.sign * extents[target.face.axis]) / 2;
+    } else {
+      position.y = cell.y + extents.y / 2;
+    }
+    return { position, rotation, metrics, extents, cell };
+  }
+
+  function ensureMCThumbRenderer() {
+    if (mcThumbRenderer) return true;
+    if (mcThumbFailed || !els.mcPreviewCanvas) return false;
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        canvas: els.mcPreviewCanvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: 'low-power'
+      });
+      renderer.setPixelRatio(1);
+      renderer.setSize(80, 80, false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.NoToneMapping;
+
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x465064, 0.48));
+      const keyLight = new THREE.DirectionalLight(0xfff3e5, 0.82);
+      keyLight.position.set(3, 5, 4);
+      scene.add(keyLight);
+      const fillLight = new THREE.DirectionalLight(0xbcd0ff, 0.16);
+      fillLight.position.set(-4, 2, -3);
+      scene.add(fillLight);
+
+      const camera = new THREE.OrthographicCamera(-1.05, 1.05, 1.05, -1.05, 0.01, 20);
+      camera.position.set(2.3, 1.9, 2.7);
+      camera.lookAt(0, 0, 0);
+
+      mcThumbRenderer = renderer;
+      mcThumbScene = scene;
+      mcThumbCamera = camera;
+      return true;
+    } catch (error) {
+      console.warn('Unable to create MC thumbnail preview:', error);
+      mcThumbFailed = true;
+      return false;
+    }
+  }
+
+  function setMCThumbType(type) {
+    if (!mcThumbRenderer || !mcThumbScene) return false;
+    if (mcThumbMesh && mcThumbType === type) return true;
+    if (mcThumbMesh) {
+      mcThumbScene.remove(mcThumbMesh);
+      mcThumbMesh.geometry.dispose();
+      mcThumbMesh.material.dispose();
+      mcThumbMesh = null;
+      mcThumbType = null;
+    }
+    const color = new THREE.Color(toHex6(PRIMITIVES_3D[type].blockColor, '#6467F2'));
+    color.convertSRGBToLinear();
+    const material = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.58,
+      metalness: 0.02,
+      emissive: color.clone().multiplyScalar(0.025)
+    });
+    const mesh = new THREE.Mesh(geometryFor3D(type), material);
+    const metrics = mcBlockMetrics(type);
+    mesh.scale.setScalar(metrics.scale);
+    mesh.frustumCulled = false;
+    mcThumbScene.add(mesh);
+    mcThumbMesh = mesh;
+    mcThumbType = type;
+    return true;
+  }
+
+  function updateMCThumb() {
+    const active = mode === '3d' && mcMode
+      && mcPlacementMode === 'rotate' && !mcTemplateId && !!mcBlockType;
+    if (!active || mcThumbFailed || !ensureMCThumbRenderer() || !setMCThumbType(mcBlockType)) {
+      if (els.mcPreviewSlot) els.mcPreviewSlot.classList.remove('is-preview');
+      return;
+    }
+    const rotation = mcManualRotation;
+    mcThumbMesh.rotation.set(
+      (rotation.x * Math.PI) / 180,
+      (rotation.y * Math.PI) / 180,
+      (rotation.z * Math.PI) / 180
+    );
+    if (threeCamera && threeOrbit) {
+      const viewDirection = new THREE.Vector3().subVectors(threeCamera.position, threeOrbit.target);
+      if (viewDirection.lengthSq() < 1e-6) viewDirection.set(2.3, 1.9, 2.7);
+      viewDirection.normalize().multiplyScalar(4);
+      mcThumbCamera.position.copy(viewDirection);
+      mcThumbCamera.up.set(0, 1, 0);
+      mcThumbCamera.lookAt(0, 0, 0);
+    }
+    mcThumbRenderer.render(mcThumbScene, mcThumbCamera);
+    if (els.mcPreviewSlot) els.mcPreviewSlot.classList.add('is-preview');
+  }
+
+  function mcOrientedExtents(metrics, rotation) {
+    const half = new THREE.Vector3(
+      metrics.dims[0] / 2,
+      metrics.dims[1] / 2,
+      metrics.dims[2] / 2
+    );
+    const box = new THREE.Box3(
+      new THREE.Vector3(-half.x, -half.y, -half.z),
+      new THREE.Vector3(half.x, half.y, half.z)
+    );
+    const euler = new THREE.Euler(
+      (rotation.x * Math.PI) / 180,
+      (rotation.y * Math.PI) / 180,
+      (rotation.z * Math.PI) / 180,
+      'XYZ'
+    );
+    box.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(euler));
+    const size = box.getSize(new THREE.Vector3());
+    return { x: size.x, y: size.y, z: size.z };
+  }
+
+  function createMCHighlight() {
+    const group = new THREE.Group();
+    group.name = 'MC colored highlight';
+    group.visible = false;
+    group.frustumCulled = false;
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const axisColors = [0xff7d5e, 0x1fb39a, 0x3f8efc];
+    const materials = axisColors.map((color) => new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.98,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false
+    }));
+    const bars = [];
+    for (let index = 0; index < 12; index += 1) {
+      const bar = new THREE.Mesh(geometry, materials[Math.floor(index / 4)]);
+      bar.frustumCulled = false;
+      bar.renderOrder = 30;
+      group.add(bar);
+      bars.push(bar);
+    }
+    group.userData.bars = bars;
+    group.userData.geometry = geometry;
+    return group;
+  }
+
+  function setMCHighlightBox(min, max, pad = 0.006) {
+    if (!threeMcHighlight) return;
+    const bars = threeMcHighlight.userData.bars;
+    if (!Array.isArray(bars) || bars.length !== 12) return;
+    const thickness = 0.012;
+    const minX = min.x - pad;
+    const minY = min.y - pad;
+    const minZ = min.z - pad;
+    const maxX = max.x + pad;
+    const maxY = max.y + pad;
+    const maxZ = max.z + pad;
+    const sizeX = maxX - minX;
+    const sizeY = maxY - minY;
+    const sizeZ = maxZ - minZ;
+    let index = 0;
+    const placeBar = (x, y, z, sx, sy, sz) => {
+      const bar = bars[index];
+      index += 1;
+      bar.position.set(x, y, z);
+      bar.scale.set(sx, sy, sz);
+    };
+    for (const y of [minY, maxY]) {
+      for (const z of [minZ, maxZ]) {
+        placeBar((minX + maxX) / 2, y, z, sizeX + thickness, thickness, thickness);
+      }
+    }
+    for (const x of [minX, maxX]) {
+      for (const z of [minZ, maxZ]) {
+        placeBar(x, (minY + maxY) / 2, z, thickness, sizeY + thickness, thickness);
+      }
+    }
+    for (const x of [minX, maxX]) {
+      for (const y of [minY, maxY]) {
+        placeBar(x, y, (minZ + maxZ) / 2, thickness, thickness, sizeZ + thickness);
+      }
+    }
+  }
+
+  function hideMCHighlight() {
+    if (threeMcHighlight && threeMcHighlight.visible) {
+      threeMcHighlight.visible = false;
+    }
+  }
+
+  function updateMCHighlight() {
+    if (!threeMcHighlight) return;
+    if (!mcMode || mode !== '3d' || !mcPointer.inside) {
+      hideMCHighlight();
+      return;
+    }
+    const hit = raycastMC(mcPointer.x, mcPointer.y);
+    if (!hit || hit.kind !== 'object') {
+      hideMCHighlight();
+      return;
+    }
+    threeMcHighlight.position.set(0, 0, 0);
+    threeMcHighlight.scale.set(1, 1, 1);
+    if (hit.node.type === 'group') {
+      // A combined block is outlined as one overall volume rather than a
+      // single cell, so it reads as a single merged object in MC.
+      const object = threeObjectMap.get(hit.node.id) || hit.object;
+      if (object) {
+        object.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(object);
+        if (!box.isEmpty()) {
+          setMCHighlightBox(box.min, box.max, 0.008);
+          threeMcHighlight.userData.cell = null;
+          threeMcHighlight.userData.bounds = { min: box.min.clone(), max: box.max.clone() };
+          threeMcHighlight.visible = true;
+          return;
+        }
+      }
+      hideMCHighlight();
+      return;
+    }
+    // Draw a full unit-cell frame even when the pointed model is a sphere,
+    // cone, cylinder or torus, mirroring Minecraft's block selection box.
+    const inside = hit.point.clone().addScaledVector(hit.normal, -0.03);
+    const cell = {
+      x: Math.floor(inside.x),
+      y: Math.floor(inside.y),
+      z: Math.floor(inside.z)
+    };
+    setMCHighlightBox(
+      new THREE.Vector3(cell.x, cell.y, cell.z),
+      new THREE.Vector3(cell.x + 1, cell.y + 1, cell.z + 1),
+      0.005
+    );
+    threeMcHighlight.userData.cell = cell;
+    threeMcHighlight.userData.bounds = null;
+    threeMcHighlight.visible = true;
   }
 
   function applyMCModeCameraControls() {
@@ -2746,15 +3140,75 @@
     }
     if (els.mcPanel) els.mcPanel.hidden = !active;
     if (els.tools3dLabel) els.tools3dLabel.textContent = active ? '方块栏' : '3D 对象';
+    const selectedTemplate = active ? getMCTemplate() : null;
+    const customSelected = !!selectedTemplate;
+    const singleBlockTemplate = selectedTemplate ? templateFitsSingleBlock(selectedTemplate) : true;
+    const originalCustom = !!(selectedTemplate && !singleBlockTemplate);
+    if (originalCustom) mcPlacementMode = 'snap';
+    const hasMCSelection = !!mcBlockType || customSelected;
     if (els.mcTypeLabel) {
-      els.mcTypeLabel.textContent = mcBlockType ? PRIMITIVES_3D[mcBlockType].label : '未选择方块';
+      els.mcTypeLabel.textContent = selectedTemplate
+        ? selectedTemplate.name
+        : (mcBlockType ? PRIMITIVES_3D[mcBlockType].label : '未选择方块');
     }
     if (els.mcColorDot) {
       els.mcColorDot.style.background = mcBlockType ? PRIMITIVES_3D[mcBlockType].blockColor : '#d6dae3';
     }
-    if (els.mcClearBtn) els.mcClearBtn.disabled = !mcBlockType;
+    if (els.mcClearBtn) els.mcClearBtn.disabled = !hasMCSelection;
+    const rotateMode = mcPlacementMode === 'rotate';
+    const rotationControlsVisible = active && rotateMode && !originalCustom;
+    if (els.mcPlacementSwitch) {
+      els.mcPlacementSwitch.dataset.mode = mcPlacementMode;
+      els.mcPlacementSwitch.hidden = false;
+    }
+    for (const button of els.mcModeOptions) {
+      const selected = button.dataset.mcMode === mcPlacementMode;
+      const disabled = originalCustom && button.dataset.mcMode === 'rotate';
+      button.classList.toggle('is-active', selected);
+      button.setAttribute('aria-checked', String(selected));
+      button.disabled = disabled;
+      button.title = disabled ? '按原样放置仅支持吸附' : '';
+    }
+    if (els.mcOrientation) els.mcOrientation.hidden = !rotationControlsVisible;
+    if (els.mcCustomTools) els.mcCustomTools.hidden = !customSelected;
+    if (els.mcCustomScale) {
+      els.mcCustomScale.textContent = selectedTemplate ? templateMCScaleLabel(selectedTemplate) : '';
+    }
+    if (els.mcCustomThumb) {
+      if (selectedTemplate) {
+        const thumb = templateThumb(selectedTemplate);
+        if (thumb) {
+          els.mcCustomThumb.src = thumb;
+          els.mcCustomThumb.alt = selectedTemplate.name;
+        } else {
+          els.mcCustomThumb.removeAttribute('src');
+          els.mcCustomThumb.alt = '';
+        }
+      } else {
+        els.mcCustomThumb.removeAttribute('src');
+        els.mcCustomThumb.alt = '';
+      }
+    }
+    if (els.mcPreviewSlot) {
+      els.mcPreviewSlot.classList.toggle('is-custom', customSelected);
+    }
+    if (els.customBtn3d) {
+      els.customBtn3d.classList.toggle('is-mc-active', active && customSelected);
+    }
+    for (const button of els.mcRotateButtons) {
+      const axis = button.dataset.mcRotate;
+      const degrees = mcManualRotation[axis] || 0;
+      button.textContent = `${axis.toUpperCase()}${degrees}`;
+      button.classList.toggle('is-turned', degrees !== 0);
+      button.disabled = !rotationControlsVisible;
+      button.title = `绕 ${axis.toUpperCase()} 轴旋转 90°（当前 ${degrees}°）`;
+    }
+    if (els.mcRotateReset) {
+      els.mcRotateReset.disabled = !rotationControlsVisible
+        || (!mcManualRotation.x && !mcManualRotation.y && !mcManualRotation.z);
+    }
     for (const button of els.add3dButtons) {
-      button.classList.toggle('is-mc-active', active && button.dataset.add3d === mcBlockType);
+      button.classList.toggle('is-mc-active', active && !customSelected && button.dataset.add3d === mcBlockType);
     }
     for (const button of els.threeTransformButtons) {
       button.disabled = active;
@@ -2768,6 +3222,10 @@
         ? '<kbd>左键</kbd> 破坏 <i></i><kbd>右键</kbd> 放置 <i></i><kbd>中键</kbd> 平移'
         : '<kbd>左键</kbd> 旋转 <i></i><kbd>右键</kbd> 平移 <i></i><kbd>滚轮</kbd> 缩放';
     }
+    if (active) hideCustomPopover();
+    if (!active) hideMCHighlight();
+    else mcHoverDirty = true;
+    updateMCThumb();
     if (mode === '3d') update3DStatus();
   }
 
@@ -2775,6 +3233,9 @@
     if (!threeInitialized || !threeObjectMap || !doc) return 0;
     let count = 0;
     for (const node of doc.scene3d.nodes) {
+      // Combined graphics keep their authored size when entering MC; only
+      // individual primitives are normalized into one-block cells.
+      if (node.type === 'group') continue;
       const object = threeObjectMap.get(node.id);
       if (!object) continue;
       object.updateMatrixWorld(true);
@@ -2785,12 +3246,12 @@
       if (primitive) {
         // Use the intrinsic model size for primitives: a rotated 1×1×1
         // cube is still a one-block object even though its world AABB grows.
-        const maxScale = Math.max(
-          Math.abs(node.scale.x),
-          Math.abs(node.scale.y),
-          Math.abs(node.scale.z)
+        const dims = primitive.blockDims;
+        maxDimension = Math.max(
+          dims[0] * Math.abs(node.scale.x),
+          dims[1] * Math.abs(node.scale.y),
+          dims[2] * Math.abs(node.scale.z)
         );
-        maxDimension = primitive.blockMax * maxScale;
       } else {
         const size = box.getSize(new THREE.Vector3());
         maxDimension = Math.max(size.x, size.y, size.z);
@@ -2825,7 +3286,12 @@
     const previousSelection3D = [...selection3d];
     mcMode = next;
     mcBlockType = null;
+    mcTemplateId = null;
     selection3d = [];
+    if (next) {
+      mcPlacementMode = 'snap';
+      mcManualRotation = { x: 0, y: 0, z: 0 };
+    }
     const normalized = next ? normalizeAllBlockSizes() : 0;
     applyMCModeCameraControls();
     if (normalized > 0) {
@@ -2834,6 +3300,7 @@
     }
     renderAll();
     updateMCModeUI();
+    renderCustomRail();
     toast(
       next
         ? (normalized > 0
@@ -2845,10 +3312,55 @@
     );
   }
 
+  function getMCTemplate() {
+    return mcTemplateId ? templates.find((template) => template.id === mcTemplateId && template.mode === '3d') || null : null;
+  }
+
   function setMCBlockType(type) {
     if (!mcMode) return;
+    mcTemplateId = null;
     mcBlockType = type && PRIMITIVES_3D[type] ? type : null;
     if (selection3d.length) setSelection3D([]);
+    updateMCModeUI();
+    renderCustomRail();
+  }
+
+  function setMCTemplate(id) {
+    if (!mcMode) return;
+    const template = templates.find((item) => item.id === id && item.mode === '3d');
+    if (!template) return;
+    mcTemplateId = template.id;
+    mcBlockType = null;
+    if (!templateFitsSingleBlock(template)) mcPlacementMode = 'snap';
+    if (selection3d.length) setSelection3D([]);
+    updateMCModeUI();
+    renderCustomRail();
+    if (customPopoverMode === '3d') renderCustomPopover('3d');
+    toast(`已选择自定义物块「${template.name}」· ${templateMCScaleLabel(template)}`, 'success', 2200);
+  }
+
+  function setMCPlacementMode(next) {
+    if (next !== 'snap' && next !== 'rotate') return;
+    const template = getMCTemplate();
+    if (next === 'rotate' && template && !templateFitsSingleBlock(template)) {
+      toast('按原样放置的自定义物块仅支持吸附', 'default', 2200);
+      return;
+    }
+    mcPlacementMode = next;
+    updateMCModeUI();
+  }
+
+  function rotateMCPending(axis) {
+    if (!mcMode || mcPlacementMode !== 'rotate') return;
+    const template = getMCTemplate();
+    if (template && !templateFitsSingleBlock(template)) return;
+    if (!Object.prototype.hasOwnProperty.call(mcManualRotation, axis)) return;
+    mcManualRotation[axis] = (mcManualRotation[axis] + 90) % 360;
+    updateMCModeUI();
+  }
+
+  function resetMCRotation() {
+    mcManualRotation = { x: 0, y: 0, z: 0 };
     updateMCModeUI();
   }
 
@@ -2890,23 +3402,6 @@
     return null;
   }
 
-  function mcCellFromObjectHit(hit) {
-    const normal = hit.normal;
-    const inside = hit.point.clone().addScaledVector(normal, -0.03);
-    const source = {
-      x: Math.floor(inside.x),
-      y: Math.floor(inside.y),
-      z: Math.floor(inside.z)
-    };
-    const ax = Math.abs(normal.x);
-    const ay = Math.abs(normal.y);
-    const az = Math.abs(normal.z);
-    if (ax >= ay && ax >= az) source.x += normal.x >= 0 ? 1 : -1;
-    else if (ay >= az) source.y += normal.y >= 0 ? 1 : -1;
-    else source.z += normal.z >= 0 ? 1 : -1;
-    return source;
-  }
-
   function mcCellIsFree(cell) {
     const pad = 0.035;
     const target = new THREE.Box3(
@@ -2923,17 +3418,125 @@
     return true;
   }
 
+  function placeMCTemplateAt(template, target) {
+    if (!template || !template.payload || !template.payload.node || typeof THREE === 'undefined') return;
+    const cell = target.cell;
+    const clone = deepClone(template.payload.node);
+    reassign3DIds(clone);
+    clearTemplateFlags3D(clone);
+    clone.name = uniqueDocumentName3D(template.name);
+
+    const size = template3DSize(template);
+    const singleBlock = templateFitsSingleBlock(template);
+    const factor = singleBlock && size && size.max > 1.0001 ? 1 / size.max : 1;
+    if (factor !== 1) {
+      clone.scale.x = round(clone.scale.x * factor, 6);
+      clone.scale.y = round(clone.scale.y * factor, 6);
+      clone.scale.z = round(clone.scale.z * factor, 6);
+    }
+
+    if (singleBlock) {
+      const baseQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        (clone.rotation.x * Math.PI) / 180,
+        (clone.rotation.y * Math.PI) / 180,
+        (clone.rotation.z * Math.PI) / 180,
+        'XYZ'
+      ));
+      const modeRotation = mcPlacementMode === 'snap'
+        ? mcSnapRotationForFace(target.face)
+        : { ...mcManualRotation };
+      const modeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        (modeRotation.x * Math.PI) / 180,
+        (modeRotation.y * Math.PI) / 180,
+        (modeRotation.z * Math.PI) / 180,
+        'XYZ'
+      ));
+      const combined = modeQuat.multiply(baseQuat);
+      const euler = new THREE.Euler().setFromQuaternion(combined, 'XYZ');
+      clone.rotation.x = (euler.x * 180) / Math.PI;
+      clone.rotation.y = (euler.y * 180) / Math.PI;
+      clone.rotation.z = (euler.z * 180) / Math.PI;
+    }
+
+    const tempGroup = new THREE.Group();
+    const tempObject = build3DObject(clone, tempGroup, false);
+    tempGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(tempObject);
+    if (box.isEmpty()) {
+      tempGroup.remove(tempObject);
+      disposeThreeObject(tempObject);
+      toast('该自定义物块没有可放置的几何体', 'error', 2200);
+      return;
+    }
+    const center = box.getCenter(new THREE.Vector3());
+    let dx;
+    let dy;
+    let dz;
+    if (singleBlock) {
+      const extents = box.getSize(new THREE.Vector3());
+      const targetCenter = { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
+      if (mcPlacementMode === 'snap') {
+        const axis = target.face.axis;
+        const plane = target.face.sign > 0 ? cell[axis] : cell[axis] + 1;
+        targetCenter[axis] = plane + (target.face.sign * extents[axis]) / 2;
+      } else {
+        targetCenter.y = cell.y + extents.y / 2;
+      }
+      dx = targetCenter.x - center.x;
+      dy = targetCenter.y - center.y;
+      dz = targetCenter.z - center.z;
+    } else {
+      // Original-size combined objects use the min-coordinate block as the
+      // default vertex anchor. On a negative face the opposite corner is
+      // used so the object still grows outward from the clicked face.
+      dx = cell.x - box.min.x;
+      dy = cell.y - box.min.y;
+      dz = cell.z - box.min.z;
+      if (target.face.axis === 'x' && target.face.sign < 0) dx = (cell.x + 1) - box.max.x;
+      if (target.face.axis === 'y' && target.face.sign < 0) dy = (cell.y + 1) - box.max.y;
+      if (target.face.axis === 'z' && target.face.sign < 0) dz = (cell.z + 1) - box.max.z;
+    }
+    clone.position.x += dx;
+    clone.position.y += dy;
+    clone.position.z += dz;
+    const adjustedBox = box.clone().translate(new THREE.Vector3(dx, dy, dz));
+
+    if (!singleBlock) {
+      const testBox = adjustedBox.clone().expandByScalar(-0.005);
+      threeRoot.updateMatrixWorld(true);
+      for (const node of doc.scene3d.nodes) {
+        if (node.visible === false) continue;
+        const object = threeObjectMap.get(node.id);
+        if (!object) continue;
+        if (new THREE.Box3().setFromObject(object).intersectsBox(testBox)) {
+          tempGroup.remove(tempObject);
+          disposeThreeObject(tempObject);
+          toast('这个自定义物块放不下，请换一个位置或设为「缩到 1 格」', 'default', 2600);
+          return;
+        }
+      }
+    }
+
+    tempGroup.remove(tempObject);
+    disposeThreeObject(tempObject);
+    runChange(() => {
+      doc.scene3d.nodes.push(clone);
+      selection3d = [];
+    });
+    mcHoverDirty = true;
+  }
+
   function placeMCBlockAt(clientX, clientY) {
     if (!mcMode) return;
-    if (!mcBlockType) {
-      toast('请先在左侧方块栏选择一个模型', 'default', 2000);
+    const template = getMCTemplate();
+    if (!mcBlockType && !template) {
+      toast('请先在左侧方块栏或自定义栏选择一个模型', 'default', 2000);
       return;
     }
     const hit = raycastMC(clientX, clientY);
     if (!hit) return;
-    const cell = hit.kind === 'ground'
-      ? { x: Math.floor(hit.point.x), y: 0, z: Math.floor(hit.point.z) }
-      : mcCellFromObjectHit(hit);
+    const target = mcTargetForHit(hit);
+    const cell = target.cell;
     if (cell.y < 0) {
       toast('方块不能放到地面以下', 'default', 2000);
       return;
@@ -2942,23 +3545,30 @@
       toast('这个方块位置已被占用', 'default', 1600);
       return;
     }
+    if (template) {
+      placeMCTemplateAt(template, target);
+      return;
+    }
     const type = mcBlockType;
-    const metrics = mcBlockMetrics(type);
+    // The two MC placement modes are exclusive: snap mode aligns the block
+    // to the clicked face; rotate mode uses the manual 90° orientation.
+    const snapping = mcPlacementMode === 'snap';
+    const rotation = snapping
+      ? mcSnapRotationForFace(target.face)
+      : { ...mcManualRotation };
+    const placement = mcComputePlacement(type, target, rotation, snapping);
     runChange(() => {
       const node = createShape3D(type, {
-        position: {
-          x: cell.x + 0.5,
-          y: cell.y + metrics.height / 2,
-          z: cell.z + 0.5
-        },
-        rotation: { x: 0, y: 0, z: 0 },
-        scale: { x: metrics.scale, y: metrics.scale, z: metrics.scale },
+        position: placement.position,
+        rotation: placement.rotation,
+        scale: { x: placement.metrics.scale, y: placement.metrics.scale, z: placement.metrics.scale },
         color: PRIMITIVES_3D[type].blockColor
       });
       if (node) doc.scene3d.nodes.push(node);
     });
     // The held block type deliberately survives placement, so the next
     // right-click keeps building with the same model.
+    mcHoverDirty = true;
   }
 
   function destroyMCBlockAt(clientX, clientY) {
@@ -2975,12 +3585,30 @@
       selection3d = selection3d.filter((id) => id !== node.id);
     });
     // Keep the active block type after breaking a block.
+    mcHoverDirty = true;
+  }
+
+  function onThreePointerMove(event) {
+    if (mode !== '3d') return;
+    mcPointer.x = event.clientX;
+    mcPointer.y = event.clientY;
+    mcPointer.inside = true;
+    if (mcMode) mcHoverDirty = true;
+  }
+
+  function onThreePointerLeave() {
+    mcPointer.inside = false;
+    if (mcMode) mcHoverDirty = true;
   }
 
   function onThreePointerDown(event) {
     if (mode !== '3d') return;
     if (event.button !== 0 && event.button !== 2) return;
     if (event.button === 2) event.preventDefault();
+    mcPointer.x = event.clientX;
+    mcPointer.y = event.clientY;
+    mcPointer.inside = true;
+    if (mcMode) mcHoverDirty = true;
     commitFocusedInspectorField();
     threePointerDown = {
       x: event.clientX,
@@ -3598,6 +4226,10 @@
             ? '左键点击方块破坏；右键点击方块表面或地面放置。所选方块会保持选中，可一直放置；按 <b>Esc</b> 或点击“取消选择”结束。'
             : '从左侧添加体块；选择对象后，场景中会出现移动、旋转与缩放控制轴。按住 <b>Shift</b> 点击可多选。'}</span>
         </div>
+        ${mcMode ? `<div class="inspector-note" style="margin-top:7px">
+          <svg class="icon"><use href="#i-snap"></use></svg>
+          <span>MC 面板的 <b>吸附 / 旋转</b> 滑块用于基础方块和「缩到 1 格」的自定义物块；<b>吸附模式</b>下以点击的放置面为地面，<b>旋转模式</b>下用 X/Y/Z 调整朝向。「按原样」的自定义物块仅支持吸附，并以三轴最小坐标的顶点块对齐放置格。已放置的组合图形进入 MC 时保持原大小。</span>
+        </div>` : ''}
         <div class="action-grid" style="margin-top:9px">
           <button type="button" class="action-btn is-accent" data-3d-action="load-example"><svg class="icon"><use href="#i-shapes"></use></svg>载入 3D 示例</button>
           <button type="button" class="action-btn" data-3d-action="select-all"><svg class="icon"><use href="#i-select"></use></svg>全选对象</button>
@@ -3640,6 +4272,8 @@
           <button type="button" class="action-btn is-accent" data-3d-action="group"><svg class="icon"><use href="#i-group"></use></svg>组合</button>
           <button type="button" class="action-btn" data-3d-action="duplicate"><svg class="icon"><use href="#i-copy"></use></svg>复制所选</button>
           <button type="button" class="action-btn" data-3d-action="focus"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
+          <button type="button" class="action-btn" data-3d-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
+          <button type="button" class="action-btn" data-3d-action="merge-template" title="将所选对象组合为一个整体并保存到自定义模板"><svg class="icon"><use href="#i-template"></use></svg>合并为整体</button>
           <button type="button" class="action-btn is-danger" data-3d-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除所选</button>
         </div>
         <div class="action-grid" style="margin-top:7px">
@@ -3704,6 +4338,7 @@
           <button type="button" class="action-btn" data-3d-action="duplicate"><svg class="icon"><use href="#i-copy"></use></svg>复制</button>
           <button type="button" class="action-btn" data-3d-action="focus"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
           <button type="button" class="action-btn${isGroup ? ' is-accent' : ''}" data-3d-action="${isGroup ? 'ungroup' : 'floor'}"><svg class="icon"><use href="#${isGroup ? 'i-ungroup' : 'i-floor'}"></use></svg>${isGroup ? '取消组合' : '落地'}</button>
+          <button type="button" class="action-btn" data-3d-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
           <button type="button" class="action-btn is-danger" data-3d-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除</button>
         </div>
         ${isGroup ? '' : '<div class="action-grid" style="margin-top:7px"><button type="button" class="action-btn" data-3d-action="center"><svg class="icon"><use href="#i-align-center"></use></svg>水平居中</button><button type="button" class="action-btn" data-3d-action="fit-view"><svg class="icon"><use href="#i-fit"></use></svg>适应场景</button></div>'}
@@ -3923,6 +4558,8 @@
       case 'floor': drop3DSelectionToFloor(); break;
       case 'center': center3DSelection(); break;
       case 'select-all': selectAll3D(); break;
+      case 'save-template': saveSelectionAsTemplate(); break;
+      case 'merge-template': mergeSelectionAsTemplate(); break;
       case 'load-example': load3DExample(); break;
       case 'open-help': openModal(); break;
       default: break;
@@ -4019,6 +4656,12 @@
       if (!mcMode) delete3DSelection();
       return;
     }
+    if (mcMode && mcPlacementMode === 'rotate'
+      && (lower === 'x' || lower === 'y' || lower === 'z')) {
+      event.preventDefault();
+      rotateMCPending(lower);
+      return;
+    }
     if (mcMode && (lower === 'w' || lower === 'e' || lower === 'r')) return;
     if (lower === 'w') {
       event.preventDefault();
@@ -4063,6 +4706,7 @@
 
   function openModal() {
     closeMenus();
+    hideCustomPopover();
     els.shortcutsModal.hidden = false;
     els.closeShortcuts.focus({ preventScroll: true });
   }
@@ -4739,11 +5383,23 @@
   }
 
   function onKeyDown(event) {
+    if (els.templateModal && !els.templateModal.hidden) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeTemplateModal();
+      }
+      return;
+    }
     if (!els.shortcutsModal.hidden) {
       if (event.key === 'Escape') {
         event.preventDefault();
         closeModal();
       }
+      return;
+    }
+    if (els.customPopover && !els.customPopover.hidden && event.key === 'Escape') {
+      event.preventDefault();
+      hideCustomPopover();
       return;
     }
     if (isTypingTarget(event.target)) return;
@@ -5170,6 +5826,8 @@
       case 'fit-selection': fitSelection(); break;
       case 'fit-view': fitView(); break;
       case 'select-all': selectAll(); break;
+      case 'save-template': saveSelectionAsTemplate(); break;
+      case 'merge-template': mergeSelectionAsTemplate(); break;
       case 'load-example': loadExample(); break;
       case 'open-help': openModal(); break;
       case 'toggle-aspect':
@@ -5483,9 +6141,11 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     const oldRatio = threeRenderer.getPixelRatio();
     const helpersVisible = threeHelperGroup ? threeHelperGroup.visible : true;
     const gizmoVisible = threeTransform ? threeTransform.visible : false;
+    const mcHighlightVisible = threeMcHighlight ? threeMcHighlight.visible : false;
     try {
       if (threeHelperGroup) threeHelperGroup.visible = false;
       if (threeTransform) threeTransform.visible = false;
+      if (threeMcHighlight) threeMcHighlight.visible = false;
       threeRenderer.setPixelRatio(2);
       threeRenderer.setSize(rect.width, rect.height, false);
       threeCamera.aspect = rect.width / rect.height;
@@ -5526,6 +6186,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     } finally {
       if (threeHelperGroup) threeHelperGroup.visible = helpersVisible;
       if (threeTransform) threeTransform.visible = gizmoVisible;
+      if (threeMcHighlight) threeMcHighlight.visible = mcHighlightVisible;
       threeRenderer.setPixelRatio(oldRatio);
       resizeThree();
       if (mode === '3d') threeRenderer.render(threeScene, threeCamera);
@@ -6078,6 +6739,1001 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     setSaveState('更改将自动保存', '');
   }
 
+  /* ------------------------------------------------------------------ *
+   * Custom shape templates
+   * ------------------------------------------------------------------ */
+
+  function templateModeLabel(templateMode) {
+    return templateMode === '3d' ? '3D' : '2D';
+  }
+
+  function templateShapeCount2D(node) {
+    if (!node) return 0;
+    return collectNodes([node]).filter((item) => item.type !== 'group').length;
+  }
+
+  function templateShapeCount3D(node) {
+    if (!node) return 0;
+    return node.type === 'group' ? count3DShapes(node.children || []) : 1;
+  }
+
+  function templateSourceLabel2D(node) {
+    if (!node) return '图形';
+    if (node.type === 'group') {
+      return `组合 · ${templateShapeCount2D(node)} 个图形`;
+    }
+    return SHAPE_META[node.type] ? SHAPE_META[node.type].label : '图形';
+  }
+
+  function templateSourceLabel3D(node) {
+    if (!node) return '3D 对象';
+    if (node.type === 'group') {
+      return `组合 · ${templateShapeCount3D(node)} 个体块`;
+    }
+    return PRIMITIVES_3D[node.type] ? PRIMITIVES_3D[node.type].label : '3D 对象';
+  }
+
+  function normalizeTemplateSize(rawSize) {
+    if (!rawSize || typeof rawSize !== 'object') return null;
+    const x = finite(rawSize.x, 0);
+    const y = finite(rawSize.y, 0);
+    const z = finite(rawSize.z, 0);
+    const max = Math.max(x, y, z);
+    if (!(max > 0)) return null;
+    return { x: round(x, 4), y: round(y, 4), z: round(z, 4), max: round(max, 4) };
+  }
+
+  function defaultTemplateMCScale(size) {
+    return size && size.max > 1.0001 ? 'fit' : 'original';
+  }
+
+  function template3DSize(template) {
+    if (!template || template.mode !== '3d') return null;
+    const stored = normalizeTemplateSize(template.size);
+    if (stored) {
+      template.size = stored;
+      if (template.mcScale !== 'original' && template.mcScale !== 'fit') {
+        template.mcScale = defaultTemplateMCScale(stored);
+      }
+      return stored;
+    }
+    if (typeof THREE === 'undefined' || !template.payload || !template.payload.node) return null;
+    try {
+      const clone = deepClone(template.payload.node);
+      const group = new THREE.Group();
+      const object = build3DObject(clone, group, false);
+      group.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(object);
+      const size = templateSizeFromBox(box);
+      group.remove(object);
+      disposeThreeObject(object);
+      if (size) {
+        template.size = size;
+        if (template.mcScale !== 'original' && template.mcScale !== 'fit') {
+          template.mcScale = defaultTemplateMCScale(size);
+        }
+      }
+      return size;
+    } catch (error) {
+      console.warn('Unable to measure template size:', error);
+      return null;
+    }
+  }
+
+  function templateMCScaleLabel(template, size = null) {
+    const bounds = size || template3DSize(template);
+    if (!bounds || bounds.max <= 1.0001) return '1 格';
+    return template.mcScale === 'original' ? '按原样' : '缩到 1 格';
+  }
+
+  function templateFitsSingleBlock(template) {
+    if (!template || template.mode !== '3d') return false;
+    const size = template3DSize(template);
+    if (!size) return template.mcScale !== 'original';
+    if (size.max <= 1.0001) return true;
+    return template.mcScale !== 'original';
+  }
+
+  function templateSourceIcon(template) {
+    if (!template || !template.payload || !template.payload.node) return 'i-template';
+    const node = template.payload.node;
+    if (node.type === 'group') return 'i-group';
+    if (template.mode === '2d') return SHAPE_META[node.type] ? SHAPE_META[node.type].icon : 'i-template';
+    return PRIMITIVES_3D[node.type] ? PRIMITIVES_3D[node.type].icon : 'i-template';
+  }
+
+  function clearTemplateFlags2D(node) {
+    if (!node) return;
+    node.visible = true;
+    node.locked = false;
+    if (node.type === 'group' && Array.isArray(node.children)) {
+      node.children.forEach(clearTemplateFlags2D);
+    }
+  }
+
+  function clearTemplateFlags3D(node) {
+    if (!node) return;
+    node.visible = true;
+    node.locked = false;
+    if (node.type === 'group' && Array.isArray(node.children)) {
+      node.children.forEach(clearTemplateFlags3D);
+    }
+  }
+
+  function sanitizeTemplateRecord(raw) {
+    if (!raw || (raw.mode !== '2d' && raw.mode !== '3d')) return null;
+    const rawNode = raw.payload && raw.payload.node;
+    if (!rawNode || typeof rawNode !== 'object') return null;
+    if (rawNode.type !== 'group') {
+      if (raw.mode === '2d' && !SHAPE_TYPES.includes(rawNode.type)) return null;
+      if (raw.mode === '3d' && !PRIMITIVES_3D[rawNode.type]) return null;
+    } else if (!Array.isArray(rawNode.children)) {
+      return null;
+    }
+    let node;
+    try {
+      node = deepClone(rawNode);
+      if (node.type === 'group') {
+        node.matrix = normalizeMatrix(node.matrix);
+      } else if (raw.mode === '2d') {
+        node = createShapeNode(node.type, node);
+      } else {
+        node = createShape3D(node.type, node);
+      }
+      if (!node) return null;
+      clearTemplateFlags2D(node);
+      clearTemplateFlags3D(node);
+    } catch (error) {
+      return null;
+    }
+    const now = new Date().toISOString();
+    const sourceLabel = raw.mode === '2d'
+      ? templateSourceLabel2D(node)
+      : templateSourceLabel3D(node);
+    const name = String(raw.name || '自定义模板').trim().slice(0, 48) || '自定义模板';
+    const size = raw.mode === '3d' ? normalizeTemplateSize(raw.size) : null;
+    const mcScale = raw.mode === '3d'
+      ? (raw.mcScale === 'original' || raw.mcScale === 'fit'
+        ? raw.mcScale
+        : (size ? defaultTemplateMCScale(size) : 'fit'))
+      : null;
+    return {
+      id: String(raw.id || uid('tpl')),
+      mode: raw.mode,
+      name,
+      note: String(raw.note || '').slice(0, 240),
+      pinned: raw.pinned === true,
+      payload: { node },
+      sourceType: node.type,
+      sourceLabel,
+      size,
+      mcScale,
+      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : now
+    };
+  }
+
+  function loadTemplates() {
+    templates = [];
+    try {
+      const saved = window.localStorage.getItem(TEMPLATE_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        const items = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.items) ? parsed.items : [];
+        const seen = new Set();
+        for (const item of items) {
+          const template = sanitizeTemplateRecord(item);
+          if (!template || seen.has(template.id)) continue;
+          seen.add(template.id);
+          templates.push(template);
+        }
+      }
+    } catch (error) {
+      console.warn('Unable to restore custom templates:', error);
+    }
+  }
+
+  function saveTemplates() {
+    try {
+      window.localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify({
+        version: 1,
+        items: templates
+      }));
+      templateStorageWarned = false;
+    } catch (error) {
+      if (!templateStorageWarned) {
+        templateStorageWarned = true;
+        toast('模板库保存失败，当前模板仅保留在页面中', 'error', 3200);
+      }
+    }
+  }
+
+  function scheduleTemplateSave() {
+    window.clearTimeout(templateMetaTimer);
+    templateMetaTimer = window.setTimeout(saveTemplates, 260);
+  }
+
+  function templateUniqueName(base, templateMode, excludeId = null) {
+    const fallback = templateMode === '3d' ? '3D 模板' : '图形模板';
+    let candidate = String(base || fallback).trim().slice(0, 48) || fallback;
+    const used = new Set(templates
+      .filter((item) => item.mode === templateMode && item.id !== excludeId)
+      .map((item) => item.name));
+    if (!used.has(candidate)) return candidate;
+    let index = 2;
+    while (used.has(`${candidate} ${index}`)) index += 1;
+    return `${candidate} ${index}`;
+  }
+
+  function uniqueDocumentName2D(base) {
+    const used = new Set(collectNodes(doc.nodes).map((node) => node.name));
+    let candidate = String(base || '图形').trim().slice(0, 48) || '图形';
+    if (!used.has(candidate)) return candidate;
+    let index = 2;
+    while (used.has(`${candidate} ${index}`)) index += 1;
+    return `${candidate} ${index}`;
+  }
+
+  function uniqueDocumentName3D(base) {
+    const used = new Set(collect3DNodes(doc.scene3d.nodes).map((node) => node.name));
+    let candidate = String(base || '3D 对象').trim().slice(0, 48) || '3D 对象';
+    if (!used.has(candidate)) return candidate;
+    let index = 2;
+    while (used.has(`${candidate} ${index}`)) index += 1;
+    return `${candidate} ${index}`;
+  }
+
+  function normalize2DTemplateNode(node) {
+    const bounds = nodeWorldBounds(node);
+    if (Number.isFinite(bounds.minX) && Number.isFinite(bounds.minY)) {
+      node.matrix[4] -= (bounds.minX + bounds.maxX) / 2;
+      node.matrix[5] -= (bounds.minY + bounds.maxY) / 2;
+    }
+    return node;
+  }
+
+  function template3DBoxFromOriginals(originals) {
+    if (typeof THREE === 'undefined' || !THREE.Box3) return null;
+    const box = new THREE.Box3();
+    for (const original of originals) {
+      const object = threeObjectMap.get(original.id);
+      if (object) box.expandByObject(object);
+    }
+    return box.isEmpty() ? null : box;
+  }
+
+  function templateSizeFromBox(box) {
+    if (!box || typeof THREE === 'undefined') return null;
+    const size = box.getSize(new THREE.Vector3());
+    const max = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(max) || max <= 0) return null;
+    return {
+      x: round(size.x, 4),
+      y: round(size.y, 4),
+      z: round(size.z, 4),
+      max: round(max, 4)
+    };
+  }
+
+  function normalize3DTemplateNode(node, originals, box = null) {
+    if (typeof THREE === 'undefined' || !THREE.Box3) return node;
+    const bounds = box || template3DBoxFromOriginals(originals);
+    if (bounds) {
+      const center = bounds.getCenter(new THREE.Vector3());
+      node.position.x -= center.x;
+      node.position.z -= center.z;
+      node.position.y -= bounds.min.y;
+    } else if (node.type !== 'group' && PRIMITIVES_3D[node.type]) {
+      node.position.x = 0;
+      node.position.z = 0;
+      node.position.y = PRIMITIVES_3D[node.type].restHeight;
+    }
+    return node;
+  }
+
+  function capture2DTemplatePayload() {
+    const nodes = selectedNodes();
+    if (!nodes.length) return null;
+    let node;
+    if (nodes.length === 1) {
+      node = deepClone(nodes[0]);
+    } else {
+      node = createGroupNode(deepClone(nodes), '组合模板', IDENTITY);
+      node.id = uid('g');
+    }
+    clearTemplateFlags2D(node);
+    normalize2DTemplateNode(node);
+    return {
+      node,
+      sourceType: node.type,
+      sourceLabel: templateSourceLabel2D(node),
+      count: templateShapeCount2D(node)
+    };
+  }
+
+  function capture3DTemplatePayload() {
+    const nodes = selected3DNodes();
+    if (!nodes.length) return null;
+    let node;
+    if (nodes.length === 1) {
+      node = deepClone(nodes[0]);
+    } else {
+      node = createGroup3D(deepClone(nodes), '组合模板', { x: 0, y: 0, z: 0 });
+      node.id = uid('g3');
+    }
+    clearTemplateFlags3D(node);
+    const box = template3DBoxFromOriginals(nodes);
+    const size = templateSizeFromBox(box);
+    normalize3DTemplateNode(node, nodes, box);
+    return {
+      node,
+      sourceType: node.type,
+      sourceLabel: templateSourceLabel3D(node),
+      count: templateShapeCount3D(node),
+      size
+    };
+  }
+
+  function hasTemplateSelection(templateMode = mode) {
+    if (templateMode !== mode) return false;
+    if (templateMode === '2d') return selectedNodes().length > 0;
+    return !mcMode && selected3DNodes().length > 0;
+  }
+
+  function saveSelectionAsTemplate() {
+    if (!doc) return;
+    if (mcMode) {
+      toast('请先退出 MC 再保存 3D 模板', 'default', 2200);
+      return;
+    }
+    const payload = mode === '2d' ? capture2DTemplatePayload() : capture3DTemplatePayload();
+    if (!payload) {
+      toast(mode === '2d' ? '请先选择一个 2D 图形或组合' : '请先选择一个 3D 对象或组合', 'default', 2400);
+      return;
+    }
+    const now = new Date().toISOString();
+    const baseName = payload.node.name || (mode === '2d' ? '图形模板' : '3D 模板');
+    const template = {
+      id: uid('tpl'),
+      mode,
+      name: templateUniqueName(baseName, mode),
+      note: '',
+      pinned: false,
+      payload: { node: payload.node },
+      sourceType: payload.sourceType,
+      sourceLabel: payload.sourceLabel,
+      size: payload.size || null,
+      mcScale: payload.size ? defaultTemplateMCScale(payload.size) : null,
+      createdAt: now,
+      updatedAt: now
+    };
+    templates.unshift(template);
+    saveTemplates();
+    renderCustomRail();
+    openTemplateModal(template.mode, template.id);
+    toast(`已保存「${template.name}」为模板`, 'success', 2200);
+  }
+
+  function mergeSelectionAsTemplate() {
+    if (mode === '2d') {
+      if (selection.length < 2) {
+        toast('请先选择多个 2D 图形', 'default', 2200);
+        return;
+      }
+      groupSelection();
+      if (selection.length === 1) saveSelectionAsTemplate();
+      return;
+    }
+    if (mode !== '3d' || mcMode) {
+      toast(mcMode ? '请先退出 MC 再合并 3D 对象' : '请先进入 3D 模式', 'default', 2200);
+      return;
+    }
+    if (selection3d.length < 2) {
+      toast('请先选择多个 3D 对象', 'default', 2200);
+      return;
+    }
+    group3DSelection();
+    if (selection3d.length === 1) saveSelectionAsTemplate();
+  }
+
+  function apply2DTemplate(template) {
+    if (!template || !template.payload || !template.payload.node) return;
+    const clone = deepClone(template.payload.node);
+    reassignIds(clone);
+    clearTemplateFlags2D(clone);
+    clone.name = uniqueDocumentName2D(template.name);
+    const bounds = nodeWorldBounds(clone);
+    const offset = (doc.nodes.length % 5) * 12;
+    const targetX = doc.canvas.width / 2 + offset;
+    const targetY = doc.canvas.height / 2 + offset;
+    clone.matrix[4] += targetX - (bounds.minX + bounds.maxX) / 2;
+    clone.matrix[5] += targetY - (bounds.minY + bounds.maxY) / 2;
+    activeTool = 'select';
+    runChange(() => {
+      doc.nodes.push(clone);
+      selection = [clone.id];
+    });
+    toast(`已添加模板「${template.name}」`, 'success', 2000);
+  }
+
+  function apply3DTemplate(template) {
+    if (!template || !template.payload || !template.payload.node) return;
+    const clone = deepClone(template.payload.node);
+    reassign3DIds(clone);
+    clearTemplateFlags3D(clone);
+    clone.name = uniqueDocumentName3D(template.name);
+    const index = count3DShapes(doc.scene3d.nodes);
+    const angle = index * 2.399963;
+    const radius = index === 0 ? 0 : Math.min(3.8, 1.4 + index * 0.32);
+    clone.position.x += Math.cos(angle) * radius;
+    clone.position.z += Math.sin(angle) * radius;
+    runChange(() => {
+      doc.scene3d.nodes.push(clone);
+      selection3d = [clone.id];
+      transformMode3D = 'translate';
+    });
+    if (threeTransform) threeTransform.setMode(transformMode3D);
+    update3DTransformUI();
+    toast(`已添加模板「${template.name}」`, 'success', 2000);
+  }
+
+  function applyTemplate(template) {
+    if (!template) return;
+    if (mcMode && template.mode === '3d') {
+      setMCTemplate(template.id);
+      return;
+    }
+    if (mcMode) setMCMode(false);
+    if (mode !== template.mode) {
+      setMode(template.mode);
+      if (mode !== template.mode) return;
+    }
+    if (template.mode === '2d') apply2DTemplate(template);
+    else apply3DTemplate(template);
+  }
+
+  function useTemplateById(id) {
+    const template = templates.find((item) => item.id === id);
+    if (!template) return;
+    hideCustomPopover();
+    closeTemplateModal();
+    applyTemplate(template);
+  }
+
+  function updateTemplateFromSelection(template) {
+    if (!template) return;
+    if (!hasTemplateSelection(template.mode)) {
+      toast(`请先切换到 ${templateModeLabel(template.mode)} 并选择一个图形`, 'default', 2400);
+      return;
+    }
+    const payload = template.mode === '2d' ? capture2DTemplatePayload() : capture3DTemplatePayload();
+    if (!payload) {
+      toast('当前没有可捕获的图形', 'error', 2200);
+      return;
+    }
+    template.payload = { node: payload.node };
+    template.sourceType = payload.sourceType;
+    template.sourceLabel = payload.sourceLabel;
+    template.size = payload.size || null;
+    if (template.mode === '3d') {
+      if (!template.size || template.size.max <= 1.0001) {
+        template.mcScale = 'original';
+      } else if (template.mcScale !== 'original' && template.mcScale !== 'fit') {
+        template.mcScale = defaultTemplateMCScale(template.size);
+      }
+    } else {
+      template.mcScale = null;
+    }
+    template.updatedAt = new Date().toISOString();
+    templateThumbCache.delete(template.id);
+    saveTemplates();
+    renderTemplateList();
+    renderTemplateDetail();
+    renderCustomRail();
+    if (mcMode && mcTemplateId === template.id) updateMCModeUI();
+    toast('已用当前选中更新模板图形', 'success', 2000);
+  }
+
+  function toggleTemplatePin(template) {
+    if (!template) return;
+    template.pinned = !template.pinned;
+    saveTemplates();
+    renderTemplateList();
+    renderTemplateDetail();
+    renderCustomRail();
+  }
+
+  function deleteTemplateById(id) {
+    const template = templates.find((item) => item.id === id);
+    if (!template) return;
+    if (!window.confirm(`删除模板「${template.name}」？`)) return;
+    templates = templates.filter((item) => item.id !== id);
+    templateThumbCache.delete(id);
+    if (activeTemplateId === id) activeTemplateId = null;
+    if (mcTemplateId === id) {
+      mcTemplateId = null;
+      updateMCModeUI();
+    }
+    saveTemplates();
+    ensureActiveTemplate();
+    renderTemplateModal();
+    renderCustomRail();
+    hideCustomPopover();
+    toast('模板已删除', 'default', 1800);
+  }
+
+  function templateThumb(template) {
+    if (!template) return null;
+    if (templateThumbCache.has(template.id)) return templateThumbCache.get(template.id);
+    let result = null;
+    try {
+      result = template.mode === '2d' ? templateThumb2D(template) : templateThumb3D(template);
+    } catch (error) {
+      console.warn('Unable to render template thumbnail:', error);
+    }
+    templateThumbCache.set(template.id, result || null);
+    return result || null;
+  }
+
+  function templateThumb2D(template) {
+    const node = template.payload.node;
+    const bounds = nodeWorldBounds(node);
+    const width = Math.max(1, bounds.width);
+    const height = Math.max(1, bounds.height);
+    const pad = Math.max(4, Math.max(width, height) * 0.08);
+    const viewBox = [
+      round(bounds.minX - pad, 2),
+      round(bounds.minY - pad, 2),
+      round(width + pad * 2, 2),
+      round(height + pad * 2, 2)
+    ].join(' ');
+    const markup = renderNodeMarkup(node, false, true);
+    if (!markup) return null;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" preserveAspectRatio="xMidYMid meet">${markup}</svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function ensureTemplateThumbRenderer() {
+    if (templateThumbRenderer) return true;
+    if (typeof THREE === 'undefined' || !THREE.WebGLRenderer) return false;
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: 'low-power'
+      });
+      renderer.setPixelRatio(1);
+      renderer.setSize(192, 144, false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.NoToneMapping;
+      templateThumbRenderer = renderer;
+      return true;
+    } catch (error) {
+      console.warn('Unable to create template thumbnail renderer:', error);
+      return false;
+    }
+  }
+
+  function templateThumb3D(template) {
+    if (!ensureTemplateThumbRenderer()) return null;
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8c93a2, 0.92));
+    const keyLight = new THREE.DirectionalLight(0xfff3e5, 1.08);
+    keyLight.position.set(4, 6, 5);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xc9dcff, 0.26);
+    fillLight.position.set(-4, 2, -3);
+    scene.add(fillLight);
+    const clone = deepClone(template.payload.node);
+    const object = build3DObject(clone, scene, false);
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) {
+      disposeThreeObject(object);
+      return null;
+    }
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+    const camera = new THREE.PerspectiveCamera(30, 4 / 3, 0.01, 200);
+    const direction = new THREE.Vector3(1.05, 0.78, 1.2).normalize();
+    camera.position.copy(center).addScaledVector(direction, maxDim * 2.7 + 1.4);
+    camera.lookAt(center);
+    templateThumbRenderer.render(scene, camera);
+    const url = templateThumbRenderer.domElement.toDataURL('image/png');
+    scene.remove(object);
+    disposeThreeObject(object);
+    return url;
+  }
+
+  function templateCardThumbMarkup(template, className = '') {
+    const thumb = templateThumb(template);
+    if (thumb) {
+      return `<span class="${className}" style="background-image:url('${escapeAttr(thumb)}')"></span>`;
+    }
+    return `<span class="${className}"><svg class="icon"><use href="#${templateSourceIcon(template)}"></use></svg></span>`;
+  }
+
+  function filteredTemplates() {
+    const query = templateQuery.trim().toLowerCase();
+    return templates
+      .filter((template) => {
+        if (templateFilter !== 'all' && template.mode !== templateFilter) return false;
+        if (!query) return true;
+        return `${template.name} ${template.note} ${template.sourceLabel}`.toLowerCase().includes(query);
+      })
+      .sort((a, b) => (Number(b.pinned) - Number(a.pinned))
+        || (Date.parse(b.updatedAt) - Date.parse(a.updatedAt)));
+  }
+
+  function ensureActiveTemplate() {
+    const visible = filteredTemplates();
+    if (activeTemplateId && visible.some((template) => template.id === activeTemplateId)) return;
+    activeTemplateId = visible.length ? visible[0].id : null;
+  }
+
+  function templatePinMarkup(template) {
+    const thumb = templateThumb(template);
+    const thumbMarkup = thumb
+      ? `<span class="template-pin-thumb" style="background-image:url('${escapeAttr(thumb)}')"></span>`
+      : `<span class="template-pin-thumb"><svg class="icon"><use href="#${templateSourceIcon(template)}"></use></svg></span>`;
+    const title = template.note ? `${template.name} · ${template.note}` : `${template.name} · ${template.sourceLabel}`;
+    const active = mcMode && template.id === mcTemplateId;
+    return `<button type="button" class="tool-btn template-pin${active ? ' is-mc-active' : ''}" data-template-use="${escapeAttr(template.id)}" title="${escapeAttr(title)}">
+      ${thumbMarkup}
+      <span class="template-pin-label">${escapeHTML(template.name)}</span>
+      <svg class="icon template-pin-mark"><use href="#i-pin"></use></svg>
+    </button>`;
+  }
+
+  function renderCustomRail() {
+    for (const templateMode of ['2d', '3d']) {
+      const items = templates.filter((template) => template.mode === templateMode);
+      const pinned = items
+        .filter((template) => template.pinned)
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      const count = els[templateMode === '2d' ? 'customCount2d' : 'customCount3d'];
+      const pinnedRoot = els[templateMode === '2d' ? 'customPinned2d' : 'customPinned3d'];
+      if (count) {
+        count.textContent = String(items.length);
+        count.hidden = items.length === 0;
+      }
+      if (pinnedRoot) {
+        pinnedRoot.innerHTML = pinned.map(templatePinMarkup).join('');
+      }
+    }
+    if (els.customRail3d) els.customRail3d.hidden = false;
+    if (els.customSep3d) els.customSep3d.hidden = false;
+    if (els.customBtn3d) els.customBtn3d.classList.toggle('is-mc-active', mcMode && !!mcTemplateId);
+  }
+
+  function renderCustomPopover(templateMode = customPopoverMode) {
+    if (!els.customPopover || !templateMode) return;
+    const items = templates
+      .filter((template) => template.mode === templateMode)
+      .sort((a, b) => (Number(b.pinned) - Number(a.pinned))
+        || (Date.parse(b.updatedAt) - Date.parse(a.updatedAt)));
+    if (els.customPopoverCount) els.customPopoverCount.textContent = String(items.length);
+    if (els.customPopoverList) {
+      if (!items.length) {
+        els.customPopoverList.innerHTML = '<div class="custom-popover-empty">这个模式下还没有自定义模板。<br>选中图形后保存，或打开管理面板新建。</div>';
+      } else {
+        els.customPopoverList.innerHTML = items.map((template) => {
+          const thumb = templateThumb(template);
+          const thumbMarkup = thumb
+            ? `<span class="custom-popover-thumb" style="background-image:url('${escapeAttr(thumb)}')"></span>`
+            : `<span class="custom-popover-thumb"><svg class="icon"><use href="#${templateSourceIcon(template)}"></use></svg></span>`;
+          const active = mcMode && template.id === mcTemplateId;
+          return `<button type="button" class="custom-popover-item${active ? ' is-mc-active' : ''}" data-template-use="${escapeAttr(template.id)}">
+            ${thumbMarkup}
+            <span class="custom-popover-copy">
+              <strong>${escapeHTML(template.name)}</strong>
+              <small>${escapeHTML(template.note || template.sourceLabel)}</small>
+            </span>
+          </button>`;
+        }).join('');
+      }
+    }
+    if (els.customPopoverFoot) {
+      const canSave = hasTemplateSelection(templateMode);
+      els.customPopoverFoot.innerHTML = canSave
+        ? `<button type="button" class="mini-btn" data-custom-save>存为当前模板</button><small>保存当前选中的 ${templateMode.toUpperCase()} 图形</small>`
+        : `<small>选中一个 ${templateMode.toUpperCase()} 图形后即可存为模板</small>`;
+    }
+  }
+
+  function positionCustomPopover() {
+    if (!els.customPopover || els.customPopover.hidden || !customPopoverMode) return;
+    const button = customPopoverMode === '2d' ? els.customBtn2d : els.customBtn3d;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const width = els.customPopover.offsetWidth;
+    const height = els.customPopover.offsetHeight;
+    let left = rect.right + 8;
+    if (left + width > window.innerWidth - 10) left = Math.max(8, rect.left - width - 8);
+    let top = rect.top;
+    if (top + height > window.innerHeight - 10) top = Math.max(8, window.innerHeight - height - 10);
+    els.customPopover.style.left = `${Math.round(left)}px`;
+    els.customPopover.style.top = `${Math.round(top)}px`;
+  }
+
+  function showCustomPopover(templateMode) {
+    if (!els.customPopover || els.templateModal.hidden === false) return;
+    customPopoverMode = templateMode;
+    renderCustomPopover(templateMode);
+    els.customPopover.hidden = false;
+    window.requestAnimationFrame(positionCustomPopover);
+  }
+
+  function hideCustomPopover() {
+    window.clearTimeout(customPopoverTimer);
+    customPopoverMode = null;
+    if (els.customPopover) els.customPopover.hidden = true;
+  }
+
+  function scheduleHideCustomPopover() {
+    window.clearTimeout(customPopoverTimer);
+    customPopoverTimer = window.setTimeout(hideCustomPopover, 150);
+  }
+
+  function templateCardMarkup(template) {
+    const thumb = templateThumb(template);
+    const thumbMarkup = thumb
+      ? `<img src="${escapeAttr(thumb)}" alt="">`
+      : `<svg class="icon"><use href="#${templateSourceIcon(template)}"></use></svg>`;
+    const pin = template.pinned
+      ? `<span class="template-card-pin"><svg class="icon"><use href="#i-pin"></use></svg></span>`
+      : '';
+    const cardSize = template.mode === '3d' ? template3DSize(template) : null;
+    const mcScale = cardSize
+      ? (cardSize.max > 1.0001 && template.mcScale === 'original' ? '原样' : '1格')
+      : null;
+    return `<button type="button" class="template-card${template.id === activeTemplateId ? ' is-active' : ''}" data-template-card="${escapeAttr(template.id)}">
+      <span class="template-card-thumb">${thumbMarkup}${pin}</span>
+      <span class="template-card-copy">
+        <strong>${escapeHTML(template.name)}</strong>
+        <small>${escapeHTML(template.note || template.sourceLabel)}</small>
+      </span>
+      <span class="template-card-meta">
+        <span class="template-mode-badge${template.mode === '3d' ? ' is-3d' : ''}">${templateModeLabel(template.mode)}</span>
+        <span>${escapeHTML(template.sourceLabel)}</span>
+        ${mcScale ? `<span class="template-card-mc">MC ${escapeHTML(mcScale)}</span>` : ''}
+      </span>
+    </button>`;
+  }
+
+  function renderTemplateFilters() {
+    if (!els.templateFilters) return;
+    for (const button of $$('[data-template-filter]', els.templateFilters)) {
+      button.classList.toggle('is-active', button.dataset.templateFilter === templateFilter);
+    }
+  }
+
+  function updateTemplateNewState() {
+    const canSave = hasTemplateSelection(mode);
+    for (const button of [els.templateNewBtn, els.templateEmptyNewBtn]) {
+      if (!button) continue;
+      button.disabled = !canSave;
+      button.title = canSave
+        ? '把当前选中图形保存为新模板'
+        : (mcMode ? '请退出 MC 后再保存 3D 模板' : '请先在当前模式选择一个图形');
+    }
+  }
+
+  function renderTemplateList() {
+    if (!els.templateGrid) return;
+    const filtered = filteredTemplates();
+    ensureActiveTemplate();
+    els.templateGrid.innerHTML = filtered.map(templateCardMarkup).join('');
+    els.templateGrid.hidden = filtered.length === 0;
+    if (els.templateEmpty) {
+      els.templateEmpty.hidden = filtered.length > 0;
+      const hasAny = templates.length > 0;
+      if (els.templateEmptyTitle) {
+        els.templateEmptyTitle.textContent = hasAny ? '没有匹配的模板' : '还没有自定义模板';
+      }
+      if (els.templateEmptyCopy) {
+        els.templateEmptyCopy.textContent = hasAny
+          ? '换个关键词，或切换 2D / 3D 类型筛选再试。'
+          : '在画布或 3D 场景中选中一个图形，点击「存为模板」或「从当前选中新建」。';
+      }
+      if (els.templateEmptyNewBtn) els.templateEmptyNewBtn.hidden = hasAny;
+    }
+  }
+
+  function templateDetailMarkup(template) {
+    const thumb = templateThumb(template);
+    const thumbMarkup = thumb
+      ? `<img src="${escapeAttr(thumb)}" alt="">`
+      : `<svg class="icon"><use href="#${templateSourceIcon(template)}"></use></svg>`;
+    const canUpdate = hasTemplateSelection(template.mode);
+    const size = template.mode === '3d' ? template3DSize(template) : null;
+    const largeTemplate = !!size && size.max > 1.0001;
+    const mcScale = template.mcScale === 'original' ? 'original' : 'fit';
+    const applyLabel = mcMode && template.mode === '3d'
+      ? '在 MC 中选择'
+      : (template.mode === '3d' ? '添加到场景' : '添加到画布');
+    const updated = new Date(template.updatedAt);
+    const updatedLabel = Number.isNaN(updated.getTime())
+      ? ''
+      : updated.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `
+      <div class="template-detail-preview">${thumbMarkup}</div>
+      <div class="template-detail-head">
+        <div>
+          <h3 data-template-detail-name>${escapeHTML(template.name)}</h3>
+          <div class="template-detail-source">${escapeHTML(template.sourceLabel)}</div>
+        </div>
+        <span class="template-mode-badge${template.mode === '3d' ? ' is-3d' : ''}">${templateModeLabel(template.mode)}</span>
+      </div>
+      <label class="template-field">名称
+        <input type="text" data-template-field="name" value="${escapeAttr(template.name)}" maxlength="48" spellcheck="false">
+      </label>
+      <label class="template-field">备注
+        <textarea data-template-field="note" maxlength="240" placeholder="记录这个模板的用途或特征…">${escapeHTML(template.note)}</textarea>
+      </label>
+      ${template.mode === '3d' ? (largeTemplate ? `
+        <div class="template-field">MC 放置大小
+          <div class="template-mc-scale" role="group" aria-label="MC 放置大小">
+            <button type="button" data-template-mc-scale="original" class="${mcScale === 'original' ? 'is-active' : ''}" aria-pressed="${mcScale === 'original'}">按原样</button>
+            <button type="button" data-template-mc-scale="fit" class="${mcScale === 'fit' ? 'is-active' : ''}" aria-pressed="${mcScale === 'fit'}">缩到 1 格</button>
+          </div>
+          <small class="template-mc-size">原始尺寸 ${formatNumber(size.x, 2)} × ${formatNumber(size.y, 2)} × ${formatNumber(size.z, 2)}</small>
+          <small class="template-mc-scale-hint">${mcScale === 'original'
+            ? '<b>按原样：</b>MC 中仅吸附，三轴最小坐标的顶点块对齐放置格。'
+            : '<b>缩到 1 格：</b>MC 中可像单个方块一样吸附与旋转。'}</small>
+        </div>` : '<div class="template-mc-scale-note">尺寸已适合 1 个方块，可直接在 MC 中吸附、旋转或放置</div>') : ''}
+      <div class="template-detail-actions">
+        <button type="button" class="action-btn is-accent" data-template-action="apply"><svg class="icon"><use href="#i-plus"></use></svg>${applyLabel}</button>
+        <button type="button" class="action-btn template-pin-toggle${template.pinned ? ' is-accent' : ''}" data-template-action="pin" aria-pressed="${template.pinned}"><svg class="icon"><use href="#i-pin"></use></svg>${template.pinned ? '已固定' : '固定到左侧'}</button>
+        <button type="button" class="action-btn" data-template-action="update-shape"${canUpdate ? '' : ' disabled'}><svg class="icon"><use href="#i-rotate"></use></svg>用当前选中更新</button>
+        <button type="button" class="action-btn is-danger" data-template-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除模板</button>
+      </div>
+      <div class="template-detail-hint">${canUpdate
+        ? '「用当前选中更新」会替换模板的图形与外观，但保留模板名称、备注和固定状态。'
+        : `先在 ${templateModeLabel(template.mode)} 模式中选中一个图形，才能更新模板图形。`}</div>
+      <div class="template-detail-foot">
+        <span>${updatedLabel ? `更新于 ${updatedLabel}` : ''}</span>
+        <span>${template.pinned ? '已固定在左侧' : '未固定'}</span>
+      </div>`;
+  }
+
+  function renderTemplateDetail() {
+    if (!els.templateDetail) return;
+    ensureActiveTemplate();
+    const template = templates.find((item) => item.id === activeTemplateId);
+    if (!template) {
+      els.templateDetail.innerHTML = `<div class="template-detail-empty">
+        <svg class="icon"><use href="#i-template"></use></svg>
+        <strong>选择一个模板</strong>
+        <p>点击左侧模板卡片查看大图、名称、备注与固定状态。</p>
+      </div>`;
+      return;
+    }
+    els.templateDetail.innerHTML = templateDetailMarkup(template);
+  }
+
+  function renderTemplateModal() {
+    renderTemplateFilters();
+    renderTemplateList();
+    renderTemplateDetail();
+    updateTemplateNewState();
+    if (els.templateSearch) els.templateSearch.value = templateQuery;
+  }
+
+  function openTemplateModal(filterMode = mode, selectedId = null) {
+    if (!els.templateModal) return;
+    if (!els.shortcutsModal.hidden) closeModal();
+    hideCustomPopover();
+    templateFilter = filterMode === '2d' || filterMode === '3d' ? filterMode : 'all';
+    templateQuery = '';
+    activeTemplateId = selectedId && templates.some((template) => template.id === selectedId)
+      ? selectedId
+      : null;
+    els.templateModal.hidden = false;
+    renderTemplateModal();
+  }
+
+  function closeTemplateModal() {
+    if (!els.templateModal || els.templateModal.hidden) return;
+    const template = templates.find((item) => item.id === activeTemplateId);
+    if (template && !template.name.trim()) template.name = '自定义模板';
+    els.templateModal.hidden = true;
+    window.clearTimeout(templateMetaTimer);
+    saveTemplates();
+    renderCustomRail();
+    if (mcMode && mcTemplateId) updateMCModeUI();
+  }
+
+  function updateTemplateMeta(field, value) {
+    const template = templates.find((item) => item.id === activeTemplateId);
+    if (!template) return;
+    if (field === 'name') {
+      template.name = String(value).slice(0, 48);
+    } else if (field === 'note') {
+      template.note = String(value).slice(0, 240);
+    }
+    template.updatedAt = new Date().toISOString();
+    scheduleTemplateSave();
+    const detailName = els.templateDetail && els.templateDetail.querySelector('[data-template-detail-name]');
+    if (detailName && field === 'name') detailName.textContent = template.name || '未命名模板';
+    const card = els.templateGrid && els.templateGrid.querySelector(`[data-template-card="${template.id}"] strong`);
+    if (card) card.textContent = template.name || '未命名模板';
+  }
+
+  function finalizeTemplateMeta() {
+    const template = templates.find((item) => item.id === activeTemplateId);
+    if (template && !template.name.trim()) template.name = '自定义模板';
+    window.clearTimeout(templateMetaTimer);
+    saveTemplates();
+    renderTemplateList();
+    renderCustomRail();
+  }
+
+  function onTemplateModalClick(event) {
+    const card = event.target.closest('[data-template-card]');
+    if (card) {
+      activeTemplateId = card.dataset.templateCard;
+      renderTemplateList();
+      renderTemplateDetail();
+      return;
+    }
+    const filter = event.target.closest('[data-template-filter]');
+    if (filter) {
+      templateFilter = filter.dataset.templateFilter;
+      ensureActiveTemplate();
+      renderTemplateModal();
+      return;
+    }
+    if (event.target.closest('#templateNewBtn') || event.target.closest('#templateEmptyNewBtn')) {
+      saveSelectionAsTemplate();
+      return;
+    }
+    if (event.target.closest('#templateCloseBtn') || event.target.closest('#templateDoneBtn')) {
+      closeTemplateModal();
+      return;
+    }
+    const scaleButton = event.target.closest('[data-template-mc-scale]');
+    if (scaleButton) {
+      const template = templates.find((item) => item.id === activeTemplateId);
+      if (!template || template.mode !== '3d') return;
+      template.mcScale = scaleButton.dataset.templateMcScale === 'original' ? 'original' : 'fit';
+      saveTemplates();
+      renderTemplateList();
+      renderTemplateDetail();
+      renderCustomRail();
+      if (mcMode && mcTemplateId === template.id) updateMCModeUI();
+      return;
+    }
+    const action = event.target.closest('[data-template-action]');
+    if (!action) return;
+    const template = templates.find((item) => item.id === activeTemplateId);
+    if (!template) return;
+    if (action.dataset.templateAction === 'apply') {
+      closeTemplateModal();
+      applyTemplate(template);
+      return;
+    }
+    if (action.dataset.templateAction === 'pin') {
+      toggleTemplatePin(template);
+      return;
+    }
+    if (action.dataset.templateAction === 'update-shape') {
+      updateTemplateFromSelection(template);
+      return;
+    }
+    if (action.dataset.templateAction === 'delete') {
+      deleteTemplateById(template.id);
+    }
+  }
+
+  function onTemplateDetailInput(event) {
+    const field = event.target.closest('[data-template-field]');
+    if (!field) return;
+    updateTemplateMeta(field.dataset.templateField, field.value);
+  }
+
   function wireEvents() {
     els.docName.addEventListener('input', () => {
       if (!doc) return;
@@ -6097,6 +7753,71 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     els.shortcutsBtn.addEventListener('click', openModal);
     els.helpRailBtn.addEventListener('click', openModal);
     els.closeShortcuts.addEventListener('click', closeModal);
+
+    for (const [button, templateMode] of [[els.customBtn2d, '2d'], [els.customBtn3d, '3d']]) {
+      if (!button) continue;
+      button.addEventListener('pointerenter', () => {
+        window.clearTimeout(customPopoverTimer);
+        showCustomPopover(templateMode);
+      });
+      button.addEventListener('pointerleave', scheduleHideCustomPopover);
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        hideCustomPopover();
+        openTemplateModal(templateMode);
+      });
+    }
+    for (const root of [els.customPinned2d, els.customPinned3d]) {
+      if (!root) continue;
+      root.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-template-use]');
+        if (item) useTemplateById(item.dataset.templateUse);
+      });
+    }
+    if (els.customPopover) {
+      els.customPopover.addEventListener('pointerenter', () => window.clearTimeout(customPopoverTimer));
+      els.customPopover.addEventListener('pointerleave', scheduleHideCustomPopover);
+      els.customPopover.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-template-use]');
+        if (item) {
+          useTemplateById(item.dataset.templateUse);
+          return;
+        }
+        if (event.target.closest('[data-custom-save]')) {
+          saveSelectionAsTemplate();
+          return;
+        }
+        if (event.target.closest('#customPopoverManage')) {
+          const openMode = customPopoverMode || mode;
+          openTemplateModal(openMode);
+        }
+      });
+    }
+    if (els.templateModal) {
+      els.templateModal.addEventListener('click', onTemplateModalClick);
+      els.templateModal.addEventListener('pointerdown', (event) => {
+        if (event.target === els.templateModal) closeTemplateModal();
+      });
+      if (els.templateSearch) {
+        els.templateSearch.addEventListener('input', () => {
+          templateQuery = els.templateSearch.value;
+          ensureActiveTemplate();
+          renderTemplateList();
+          renderTemplateDetail();
+        });
+      }
+      if (els.templateDetail) {
+        els.templateDetail.addEventListener('input', onTemplateDetailInput);
+        els.templateDetail.addEventListener('change', (event) => {
+          if (event.target.closest('[data-template-field]')) finalizeTemplateMeta();
+        });
+      }
+    }
+    window.addEventListener('scroll', (event) => {
+      if (els.customPopover && event.target instanceof Node && els.customPopover.contains(event.target)) return;
+      hideCustomPopover();
+    }, true);
+    window.addEventListener('resize', hideCustomPopover);
     els.shortcutsModal.addEventListener('pointerdown', (event) => {
       if (event.target === els.shortcutsModal) closeModal();
     });
@@ -6120,6 +7841,19 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     els.threeResetBtn.addEventListener('click', () => reset3DView());
     if (els.mcModeBtn) els.mcModeBtn.addEventListener('click', () => setMCMode(!mcMode));
     if (els.mcClearBtn) els.mcClearBtn.addEventListener('click', () => setMCBlockType(null));
+    if (els.mcCustomSettingsBtn) {
+      els.mcCustomSettingsBtn.addEventListener('click', () => {
+        const template = getMCTemplate();
+        if (template) openTemplateModal('3d', template.id);
+      });
+    }
+    for (const button of els.mcModeOptions) {
+      button.addEventListener('click', () => setMCPlacementMode(button.dataset.mcMode));
+    }
+    for (const button of els.mcRotateButtons) {
+      button.addEventListener('click', () => rotateMCPending(button.dataset.mcRotate));
+    }
+    if (els.mcRotateReset) els.mcRotateReset.addEventListener('click', resetMCRotation);
 
     els.importBtn.addEventListener('click', () => els.fileInput.click());
     els.fileInput.addEventListener('change', async () => {
@@ -6248,6 +7982,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       if (!doc) return;
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...doc, savedAt: new Date().toISOString() }));
+        window.localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify({ version: 1, items: templates }));
       } catch (error) {
         // Ignore storage failures on unload.
       }
@@ -6256,8 +7991,10 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
 
   function init() {
     loadInitialDocument();
+    loadTemplates();
     wireEvents();
     renderAll();
+    renderCustomRail();
     initialized = true;
     const preferredMode = readModePreference();
     requestAnimationFrame(() => {
