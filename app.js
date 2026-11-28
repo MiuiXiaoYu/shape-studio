@@ -9,7 +9,7 @@
   const MODE_KEY = 'shapecraft.mode.v1';
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.2.0';
+  const APP_VERSION = '2.4.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -381,6 +381,7 @@
   let mcThumbCamera = null;
   let mcThumbMesh = null;
   let mcThumbType = null;
+  let mcThumbTemplateKey = null;
   let mcThumbFailed = false;
   let mcPointer = { x: 0, y: 0, inside: false };
   let mcHoverDirty = false;
@@ -2925,16 +2926,19 @@
     }
   }
 
+  function clearMCThumbMesh() {
+    if (!mcThumbMesh) return;
+    if (mcThumbScene) mcThumbScene.remove(mcThumbMesh);
+    disposeThreeObject(mcThumbMesh);
+    mcThumbMesh = null;
+    mcThumbType = null;
+    mcThumbTemplateKey = null;
+  }
+
   function setMCThumbType(type) {
     if (!mcThumbRenderer || !mcThumbScene) return false;
-    if (mcThumbMesh && mcThumbType === type) return true;
-    if (mcThumbMesh) {
-      mcThumbScene.remove(mcThumbMesh);
-      mcThumbMesh.geometry.dispose();
-      mcThumbMesh.material.dispose();
-      mcThumbMesh = null;
-      mcThumbType = null;
-    }
+    if (mcThumbMesh && mcThumbType === type && !mcThumbTemplateKey) return true;
+    clearMCThumbMesh();
     const color = new THREE.Color(toHex6(PRIMITIVES_3D[type].blockColor, '#6467F2'));
     color.convertSRGBToLinear();
     const material = new THREE.MeshStandardMaterial({
@@ -2953,10 +2957,49 @@
     return true;
   }
 
+  function setMCThumbTemplate(template) {
+    if (!mcThumbRenderer || !mcThumbScene || !template || !template.payload || !template.payload.node) return false;
+    const size = template3DSize(template);
+    const fitToBlock = templateFitsSingleBlock(template);
+    const factor = fitToBlock && size && size.max > 1.0001 ? 1 / size.max : 1;
+    const key = `${template.id}|${template.updatedAt}|${factor.toFixed(6)}`;
+    if (mcThumbMesh && mcThumbTemplateKey === key && !mcThumbType) return true;
+    clearMCThumbMesh();
+    const clone = deepClone(template.payload.node);
+    clearTemplateFlags3D(clone);
+    if (factor !== 1) {
+      clone.scale.x = round(clone.scale.x * factor, 6);
+      clone.scale.y = round(clone.scale.y * factor, 6);
+      clone.scale.z = round(clone.scale.z * factor, 6);
+    }
+    const container = new THREE.Group();
+    const object = build3DObject(clone, container, false);
+    container.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) {
+      container.remove(object);
+      disposeThreeObject(object);
+      return false;
+    }
+    const center = box.getCenter(new THREE.Vector3());
+    object.position.x -= center.x;
+    object.position.y -= center.y;
+    object.position.z -= center.z;
+    container.frustumCulled = false;
+    mcThumbScene.add(container);
+    mcThumbMesh = container;
+    mcThumbType = null;
+    mcThumbTemplateKey = key;
+    return true;
+  }
+
   function updateMCThumb() {
-    const active = mode === '3d' && mcMode
-      && mcPlacementMode === 'rotate' && !mcTemplateId && !!mcBlockType;
-    if (!active || mcThumbFailed || !ensureMCThumbRenderer() || !setMCThumbType(mcBlockType)) {
+    const template = getMCTemplate();
+    const liveTemplate = !!template && templateFitsSingleBlock(template) && mcPlacementMode === 'rotate';
+    const livePrimitive = !template && !!mcBlockType && mcPlacementMode === 'rotate';
+    const active = mode === '3d' && mcMode && (liveTemplate || livePrimitive);
+    if (!active || mcThumbFailed || !ensureMCThumbRenderer()
+      || (liveTemplate ? !setMCThumbTemplate(template) : !setMCThumbType(mcBlockType))) {
       if (els.mcPreviewSlot) els.mcPreviewSlot.classList.remove('is-preview');
       return;
     }
@@ -3084,7 +3127,7 @@
     }
     threeMcHighlight.position.set(0, 0, 0);
     threeMcHighlight.scale.set(1, 1, 1);
-    if (hit.node.type === 'group') {
+    if (hit.node.type === 'group' && !hit.node.mcCellOutline) {
       // A combined block is outlined as one overall volume rather than a
       // single cell, so it reads as a single merged object in MC.
       const object = threeObjectMap.get(hit.node.id) || hit.object;
@@ -3428,6 +3471,7 @@
 
     const size = template3DSize(template);
     const singleBlock = templateFitsSingleBlock(template);
+    if (clone.type === 'group') clone.mcCellOutline = singleBlock;
     const factor = singleBlock && size && size.max > 1.0001 ? 1 / size.max : 1;
     if (factor !== 1) {
       clone.scale.x = round(clone.scale.x * factor, 6);
@@ -4228,7 +4272,7 @@
         </div>
         ${mcMode ? `<div class="inspector-note" style="margin-top:7px">
           <svg class="icon"><use href="#i-snap"></use></svg>
-          <span>MC 面板的 <b>吸附 / 旋转</b> 滑块用于基础方块和「缩到 1 格」的自定义物块；<b>吸附模式</b>下以点击的放置面为地面，<b>旋转模式</b>下用 X/Y/Z 调整朝向。「按原样」的自定义物块仅支持吸附，并以三轴最小坐标的顶点块对齐放置格。已放置的组合图形进入 MC 时保持原大小。</span>
+          <span>MC 面板的 <b>吸附 / 旋转</b> 滑块用于基础方块和「缩到 1 格」的自定义物块；<b>吸附模式</b>下以点击的放置面为地面，<b>旋转模式</b>下用 X/Y/Z 调整朝向，组合图形的小窗也会跟随视角与朝向实时旋转。「按原样」的自定义物块仅支持吸附，并以三轴最小坐标的顶点块对齐放置格。已放置的组合图形进入 MC 时保持原大小。</span>
         </div>` : ''}
         <div class="action-grid" style="margin-top:9px">
           <button type="button" class="action-btn is-accent" data-3d-action="load-example"><svg class="icon"><use href="#i-shapes"></use></svg>载入 3D 示例</button>
@@ -6325,6 +6369,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
         scale,
         visible: raw.visible !== false,
         locked: raw.locked === true,
+        mcCellOutline: raw.mcCellOutline === true,
         children
       };
     }
@@ -7062,6 +7107,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       node.id = uid('g3');
     }
     clearTemplateFlags3D(node);
+    if (node.type === 'group') node.mcCellOutline = false;
     const box = template3DBoxFromOriginals(nodes);
     const size = templateSizeFromBox(box);
     normalize3DTemplateNode(node, nodes, box);
@@ -7162,6 +7208,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     reassign3DIds(clone);
     clearTemplateFlags3D(clone);
     clone.name = uniqueDocumentName3D(template.name);
+    if (clone.type === 'group') clone.mcCellOutline = false;
     const index = count3DShapes(doc.scene3d.nodes);
     const angle = index * 2.399963;
     const radius = index === 0 ? 0 : Math.min(3.8, 1.4 + index * 0.32);

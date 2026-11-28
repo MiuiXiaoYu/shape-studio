@@ -3628,6 +3628,15 @@ body[data-mode="3d"] .toast-stack {
   display: block;
 }
 
+.mc-preview-slot.is-custom.is-preview .mc-preview-canvas {
+  display: block;
+}
+
+.mc-preview-slot.is-custom.is-preview .mc-custom-thumb,
+.mc-preview-slot.is-custom.is-preview .mc-color {
+  display: none;
+}
+
 .mc-preview-slot.is-custom {
   background:
     radial-gradient(circle at 34% 22%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0) 64%),
@@ -3808,8 +3817,12 @@ body[data-mode="3d"] .toast-stack {
 }
 
 .mc-axis-reset {
-  min-width: 23px;
-  padding: 0;
+  min-width: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 5px;
 }
 
 .mc-mark {
