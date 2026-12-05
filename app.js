@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.18.0';
+  const APP_VERSION = '2.19.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -2171,6 +2171,24 @@
     }
     clipboard2D = { nodes: nodes.map(deepClone) };
     toast(`已复制 ${nodes.length} 个图层`, 'success', 1600);
+  }
+
+  function cutSelection2D() {
+    if (mode !== '2d') return;
+    const nodes = selectedNodes();
+    if (!nodes.length) {
+      toast('请先选择要剪切的图层', 'default', 1800);
+      return;
+    }
+    clipboard2D = { nodes: nodes.map(deepClone) };
+    runChange(() => {
+      const ids = new Set(selection);
+      doc.nodes = doc.nodes.filter((node) => !ids.has(node.id));
+      selection = [];
+    });
+    hideSizeBadge();
+    hideAngleBadge();
+    toast(`已剪切 ${nodes.length} 个图层`, 'success', 1600);
   }
 
   function pasteClipboard2D() {
@@ -4658,12 +4676,9 @@
     return candidate;
   }
 
-  function copySelection3D() {
+  function create3DClipboardSnapshot() {
     const nodes = selected3DNodes();
-    if (!nodes.length) {
-      toast('请先选择要复制的 3D 对象', 'default', 1800);
-      return;
-    }
+    if (!nodes.length) return null;
     let center = null;
     const objects = nodes.map((node) => threeObjectMap.get(node.id)).filter(Boolean);
     if (objects.length) {
@@ -4678,8 +4693,32 @@
       const z = nodes.reduce((total, node) => total + node.position.z, 0) / nodes.length;
       center = { x, z };
     }
-    clipboard3D = { nodes: nodes.map(deepClone), center };
-    toast(`已复制 ${nodes.length} 个 3D 对象`, 'success', 1600);
+    return { nodes: nodes.map(deepClone), center };
+  }
+
+  function copySelection3D() {
+    const snapshot = create3DClipboardSnapshot();
+    if (!snapshot) {
+      toast('请先选择要复制的 3D 对象', 'default', 1800);
+      return;
+    }
+    clipboard3D = snapshot;
+    toast(`已复制 ${snapshot.nodes.length} 个 3D 对象`, 'success', 1600);
+  }
+
+  function cutSelection3D() {
+    const snapshot = create3DClipboardSnapshot();
+    if (!snapshot) {
+      toast('请先选择要剪切的 3D 对象', 'default', 1800);
+      return;
+    }
+    clipboard3D = snapshot;
+    runChange(() => {
+      const ids = new Set(selection3d);
+      doc.scene3d.nodes = doc.scene3d.nodes.filter((node) => !ids.has(node.id));
+      selection3d = [];
+    });
+    toast(`已剪切 ${snapshot.nodes.length} 个 3D 对象`, 'success', 1600);
   }
 
   function pasteClipboard3D() {
@@ -5476,6 +5515,11 @@
       if (lower === 'y') {
         event.preventDefault();
         redo();
+        return;
+      }
+      if (lower === 'x') {
+        event.preventDefault();
+        cutSelection3D();
         return;
       }
       if (lower === 'c') {
@@ -6757,6 +6801,11 @@
       if (lower === 'y') {
         event.preventDefault();
         redo();
+        return;
+      }
+      if (lower === 'x') {
+        event.preventDefault();
+        cutSelection2D();
         return;
       }
       if (lower === 'c') {
