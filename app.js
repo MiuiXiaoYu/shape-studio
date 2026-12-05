@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.11.0';
+  const APP_VERSION = '2.12.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -1782,7 +1782,7 @@
         <div class="selection-icon is-group"><svg class="icon"><use href="#i-group"></use></svg></div>
         <div class="selection-title">
           <span class="selection-name" style="pointer-events:none">已选择 ${nodes.length} 个对象</span>
-          <span class="selection-type">Shift 点击可增减选择 · Ctrl+G 组合</span>
+          <span class="selection-type">Ctrl / Shift 点击增减选择 · Ctrl+G 组合</span>
         </div>
         <button type="button" class="icon-btn" data-action="delete" title="删除所选" aria-label="删除所选">
           <svg class="icon"><use href="#i-trash"></use></svg>
@@ -5569,7 +5569,7 @@
       startWorld: worldPoint,
       startCanvas: canvasPoint,
       beforeSelection: [...selection],
-      additive: event.shiftKey,
+      additive: event.shiftKey || event.ctrlKey || event.metaKey,
       moved: false,
       marquee: null
     };
@@ -6242,7 +6242,7 @@
         toast('该图层已锁定，先在图层列表中解锁', 'default', 2200);
         return;
       }
-      if (event.shiftKey) {
+      if (event.shiftKey || event.ctrlKey || event.metaKey) {
         if (selection.includes(node.id)) {
           selection = selection.filter((id) => id !== node.id);
           renderAll();
@@ -6257,7 +6257,7 @@
       return;
     }
 
-    if (!event.shiftKey && selection.length) {
+    if (!event.shiftKey && !event.ctrlKey && !event.metaKey && selection.length) {
       selection = [];
       renderAll();
     }
@@ -6845,7 +6845,7 @@
       }
       return;
     }
-    if (event.shiftKey) {
+    if (event.shiftKey || event.ctrlKey || event.metaKey) {
       toggleSelection(id);
     } else {
       selection = [id];
