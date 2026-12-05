@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.10.0';
+  const APP_VERSION = '2.11.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -530,6 +530,23 @@
     return clips;
   }
 
+  function sanitizeShapeClip(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.node || typeof raw.node !== 'object') return null;
+    let node = null;
+    try {
+      const copy = deepClone(raw.node);
+      delete copy.shapeClip;
+      node = sanitizeNode(copy, { ids: new Set(), warnings: [], materialized: [] }, 0);
+    } catch (error) {
+      node = null;
+    }
+    if (!node) return null;
+    return {
+      node,
+      matrix: normalizeMatrix(raw.matrix)
+    };
+  }
+
   function createShapeNode(type, options = {}) {
     const width = clamp(finite(options.width, 160), 1, 20000);
     const height = clamp(finite(options.height, 140), 1, 20000);
@@ -545,6 +562,7 @@
       w: width,
       h: height,
       clips: sanitizeClipPolygons(options.clips),
+      shapeClip: sanitizeShapeClip(options.shapeClip),
       fill,
       stroke: normalizeColor(options.stroke, '#1C1E27') || '#1C1E27',
       strokeWidth: clamp(finite(options.strokeWidth, 0), 0, 200),
@@ -570,6 +588,7 @@
       visible: true,
       locked: false,
       clips: [],
+      shapeClip: null,
       children
     };
   }
@@ -586,8 +605,19 @@
   }
 
   function applyLocalClips(node, bounds) {
-    const clips = Array.isArray(node.clips) ? node.clips : [];
     let result = bounds;
+    const shapeClip = node.shapeClip;
+    if (shapeClip && shapeClip.node) {
+      const maskBounds = localBounds(shapeClip.node);
+      const corners = [
+        { x: maskBounds.minX, y: maskBounds.minY },
+        { x: maskBounds.maxX, y: maskBounds.minY },
+        { x: maskBounds.maxX, y: maskBounds.maxY },
+        { x: maskBounds.minX, y: maskBounds.maxY }
+      ].map((point) => applyMatrix(shapeClip.matrix, point));
+      result = intersectBounds(result, boundsFromPoints(corners));
+    }
+    const clips = Array.isArray(node.clips) ? node.clips : [];
     for (const clip of clips) {
       if (!Array.isArray(clip) || clip.length < 3) continue;
       result = intersectBounds(result, boundsFromPoints(clip));
@@ -951,10 +981,37 @@
     return `clip-${node.id}-${index}`;
   }
 
+  function nodeShapeClipId(node) {
+    return `shape-clip-${node.id}`;
+  }
+
+  function shapeClipGeometryMarkup(node, matrix) {
+    if (!node || node.visible === false) return '';
+    if (node.type === 'group') {
+      return (node.children || []).map((child) => shapeClipGeometryMarkup(
+        child,
+        multiply(matrix, child.matrix)
+      )).join('');
+    }
+    const markup = shapeMarkup(node);
+    if (!markup) return '';
+    return markup.replace(/\/>$/, ` transform="matrix(${matrixAttribute(matrix)})"/>`);
+  }
+
+  function shapeClipDefMarkup(node) {
+    const shapeClip = node.shapeClip;
+    if (!shapeClip || !shapeClip.node) return '';
+    const geometry = shapeClipGeometryMarkup(shapeClip.node, shapeClip.matrix);
+    if (!geometry) return '';
+    return `<clipPath id="${escapeAttr(nodeShapeClipId(node))}" clipPathUnits="userSpaceOnUse">${geometry}</clipPath>`;
+  }
+
   function renderClipDefs(nodes) {
     const defs = [];
     const walk = (node) => {
       if (!node || node.visible === false) return;
+      const shapeClipDef = shapeClipDefMarkup(node);
+      if (shapeClipDef) defs.push(shapeClipDef);
       const clips = Array.isArray(node.clips) ? node.clips : [];
       for (let index = 0; index < clips.length; index += 1) {
         const points = clips[index];
@@ -979,6 +1036,9 @@
     let content = node.type === 'group'
       ? (node.children || []).map((child) => renderNodeMarkup(child, false, forExport)).join('')
       : shapeMarkup(node);
+    if (node.shapeClip && node.shapeClip.node) {
+      content = `<g clip-path="url(#${escapeAttr(nodeShapeClipId(node))})">${content}</g>`;
+    }
     for (let index = clips.length - 1; index >= 0; index -= 1) {
       const points = clips[index];
       if (!Array.isArray(points) || points.length < 3) continue;
@@ -1460,7 +1520,7 @@
       button.classList.toggle('is-active', button.dataset.tool === activeTool);
     }
     els.canvasSurface.classList.toggle('is-drawing', activeTool !== 'select');
-    els.canvasSurface.classList.toggle('is-cropping', activeTool === 'crop');
+    els.canvasSurface.classList.toggle('is-cropping', activeTool === 'crop' || activeTool === 'crop-shape');
     els.canvasSurface.dataset.tool = activeTool;
   }
 
@@ -1709,7 +1769,7 @@
           <button type="button" class="action-btn" data-action="fit-selection"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
           <button type="button" class="action-btn${node.type === 'group' ? ' is-accent' : ''}" data-action="${node.type === 'group' ? 'ungroup' : 'center-canvas'}"><svg class="icon"><use href="#${actionIcon}"></use></svg>${actionLabel}</button>
           <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
-          ${Array.isArray(node.clips) && node.clips.length ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
+          ${(Array.isArray(node.clips) && node.clips.length) || node.shapeClip ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除</button>
         </div>
       </div>`;
@@ -1752,7 +1812,7 @@
           <button type="button" class="action-btn" data-action="fit-selection"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
           <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
           <button type="button" class="action-btn" data-action="merge-template" title="将所选图形组合为一个整体并保存到自定义模板"><svg class="icon"><use href="#i-template"></use></svg>合并为整体</button>
-          ${nodes.some((item) => Array.isArray(item.clips) && item.clips.length) ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
+          ${nodes.some((item) => (Array.isArray(item.clips) && item.clips.length) || item.shapeClip) ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除所选</button>
         </div>
       </div>
@@ -1928,11 +1988,11 @@
    * ------------------------------------------------------------------ */
 
   function setTool(tool, options = {}) {
-    if (!['select', 'crop', ...SHAPE_TYPES].includes(tool)) return;
+    if (!['select', 'crop', 'crop-shape', ...SHAPE_TYPES].includes(tool)) return;
     flushPendingNudge();
     if (drag) return;
     closeMenus();
-    if (tool === 'crop') {
+    if (tool === 'crop' || tool === 'crop-shape') {
       const croppable = selectedNodes().some((node) => node.visible !== false && !node.locked);
       if (!croppable) {
         toast('请先选择要裁剪的图形', 'default', 2000);
@@ -1941,8 +2001,11 @@
     }
     const wasDrawingTool = activeTool !== 'select';
     activeTool = tool;
-    if (tool !== 'select' && tool !== 'crop' && selection.length && !options.keepSelection) {
+    if (tool !== 'select' && tool !== 'crop' && tool !== 'crop-shape' && selection.length && !options.keepSelection) {
       selection = [];
+    }
+    if (tool === 'crop-shape') {
+      toast('请点击一个图形作为保留范围', 'default', 2200);
     }
     if (tool === 'select' && wasDrawingTool) {
       // Selecting the selection tool should not discard the current selection.
@@ -5518,10 +5581,13 @@
   }
 
   function clearSelectionClips() {
-    const nodes = selectedNodes().filter((node) => Array.isArray(node.clips) && node.clips.length);
+    const nodes = selectedNodes().filter((node) => (Array.isArray(node.clips) && node.clips.length) || node.shapeClip);
     if (!nodes.length) return;
     runChange(() => {
-      for (const node of nodes) node.clips = [];
+      for (const node of nodes) {
+        node.clips = [];
+        node.shapeClip = null;
+      }
     });
     toast(`已取消 ${nodes.length} 个图形的裁剪`, 'success', 2000);
   }
@@ -5607,6 +5673,46 @@
     updateToolUI();
     toast(`已裁剪 ${cropped} 个图形`, 'success', 2000);
     return true;
+  }
+
+  function applyCropByShapeAt(event) {
+    const targets = selectedNodes().filter((node) => node.visible !== false && !node.locked);
+    if (!targets.length) {
+      toast('请先选择要裁剪的图形', 'default', 2000);
+      setTool('select');
+      return;
+    }
+    const element = event.target.closest('[data-node-id]');
+    if (!element) {
+      toast('请点击一个图形作为保留范围', 'default', 2000);
+      return;
+    }
+    const mask = findTopNode(element.dataset.nodeId);
+    if (!mask) return;
+    if (mask.locked) {
+      toast('作为保留范围的图形已锁定，请先解锁', 'default', 2200);
+      return;
+    }
+    if (targets.some((node) => node.id === mask.id)) {
+      toast('请点击另一个图形作为保留范围', 'default', 2200);
+      return;
+    }
+    const before = captureDocument();
+    const beforeSelection = [...selection];
+    for (const target of targets) {
+      target.shapeClip = {
+        node: deepClone(mask),
+        matrix: multiply(invertMatrix(target.matrix), mask.matrix)
+      };
+    }
+    doc.nodes = doc.nodes.filter((node) => node.id !== mask.id);
+    selection = targets.map((node) => node.id);
+    activeTool = 'select';
+    updateToolUI();
+    commitGesture(before, beforeSelection);
+    renderAll();
+    scheduleSave();
+    toast(`已按图形裁剪 ${targets.length} 个图形`, 'success', 2200);
   }
 
   function startDraw(event) {
@@ -6101,6 +6207,12 @@
       return;
     }
 
+    if (activeTool === 'crop-shape') {
+      event.preventDefault();
+      applyCropByShapeAt(event);
+      return;
+    }
+
     if (activeTool === 'crop') {
       event.preventDefault();
       startCrop(event);
@@ -6243,6 +6355,12 @@
         return;
       }
       if (cancelActiveGesture()) return;
+      if (activeTool === 'crop' || activeTool === 'crop-shape') {
+        activeTool = 'select';
+        updateToolUI();
+        updateSelectionOverlay();
+        return;
+      }
       if (selection.length) {
         selection = [];
         renderAll();
@@ -7072,7 +7190,18 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
         options.warnings.push('跳过空组合');
         return null;
       }
-      return { id, type, name, matrix, opacity, visible, locked, clips: sanitizeClipPolygons(raw.clips), children };
+      return {
+        id,
+        type,
+        name,
+        matrix,
+        opacity,
+        visible,
+        locked,
+        clips: sanitizeClipPolygons(raw.clips),
+        shapeClip: sanitizeShapeClip(raw.shapeClip),
+        children
+      };
     }
     const width = clamp(finite(raw.w, 100), 1, 20000);
     const height = clamp(finite(raw.h, 100), 1, 20000);
@@ -7084,6 +7213,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       w: width,
       h: height,
       clips: sanitizeClipPolygons(raw.clips),
+      shapeClip: sanitizeShapeClip(raw.shapeClip),
       fill: normalizeColor(raw.fill, '#5558E6') || '#5558E6',
       stroke: normalizeColor(raw.stroke, '#1C1E27') || '#1C1E27',
       strokeWidth: clamp(finite(raw.strokeWidth, 0), 0, 200),
