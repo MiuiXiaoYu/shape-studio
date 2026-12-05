@@ -117,6 +117,9 @@
       <symbol id="i-orbit" viewBox="0 0 24 24">
         <path d="M4 12a8 8 0 0 1 13.7-5.6M20 12a8 8 0 0 1-13.7 5.6"/><path d="M17 3.5v3.2h-3.2M7 20.5v-3.2h3.2"/>
       </symbol>
+      <symbol id="i-crop" viewBox="0 0 24 24">
+        <path d="M7 3v14h14M3 7h14v14"/>
+      </symbol>
       <symbol id="i-close" viewBox="0 0 24 24">
         <path d="m6 6 12 12M18 6 6 18"/>
       </symbol>
@@ -276,6 +279,9 @@
             <button class="tool-btn" type="button" data-tool="polygon" title="多边形 (P)">
               <svg class="icon"><use href="#i-polygon"></use></svg><span>多边形</span><kbd>P</kbd>
             </button>
+            <button class="tool-btn" type="button" data-tool="crop" title="裁剪所选图形 (C)">
+              <svg class="icon"><use href="#i-crop"></use></svg><span>裁剪</span><kbd>C</kbd>
+            </button>
             <div class="tool-sep"></div>
             <div class="custom-rail-group" id="customRail2d" data-custom-rail="2d">
               <button type="button" class="tool-btn tool-btn-custom" id="customBtn2d" data-custom-open="2d" title="自定义模板：悬停预览，点击管理">
@@ -328,6 +334,7 @@
       <section class="canvas-shell" id="canvasShell" aria-label="设计画布">
         <div class="canvas-surface" id="canvasSurface">
           <svg id="stageSvg" class="stage-svg" xmlns="http://www.w3.org/2000/svg" aria-label="画板">
+            <defs id="sceneDefs"></defs>
             <g id="worldGroup">
               <rect id="artboardRect" class="artboard" x="0" y="0" width="1200" height="800" fill="#FFFFFF"></rect>
               <g id="sceneGroup"></g>
@@ -337,6 +344,7 @@
             <g id="overlayGroup"></g>
           </svg>
           <div class="handles-layer" id="handlesLayer"></div>
+          <div class="crop-marquee" id="cropMarquee" hidden></div>
           <div class="artboard-badge" id="artboardBadge"><span class="badge-page">01</span><span>画板</span><span class="badge-divider"></span><span id="artboardBadgeSize">1200 × 800</span></div>
 
           <div class="three-viewport" id="threeViewport" hidden>
@@ -528,6 +536,7 @@
           <div class="shortcut-row"><span>矩形</span><kbd>R</kbd></div>
           <div class="shortcut-row"><span>椭圆</span><kbd>O</kbd></div>
           <div class="shortcut-row"><span>三角形 / 星形 / 多边形</span><span class="kbd-group"><kbd>T</kbd><kbd>S</kbd><kbd>P</kbd></span></div>
+          <div class="shortcut-row"><span>裁剪所选图形</span><kbd>C</kbd></div>
           <div class="shortcut-row"><span>平移画布</span><span class="kbd-group"><kbd>空格</kbd><kbd>拖动</kbd></span></div>
         </section>
         <section>

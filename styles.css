@@ -1046,6 +1046,23 @@ kbd {
   vector-effect: non-scaling-stroke;
 }
 
+.crop-marquee {
+  position: absolute;
+  z-index: 7;
+  border: 1px dashed var(--accent);
+  background: rgba(85, 88, 230, 0.08);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}
+
+.crop-marquee[hidden] {
+  display: none;
+}
+
+.canvas-surface.is-cropping .handles-layer {
+  display: none;
+}
+
 .handles-layer {
   position: absolute;
   inset: 0;
