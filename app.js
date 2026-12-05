@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.14.0';
+  const APP_VERSION = '2.15.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -543,6 +543,7 @@
     try {
       const copy = deepClone(raw.node);
       delete copy.shapeClip;
+      delete copy.shapeClips;
       node = sanitizeNode(copy, { ids: new Set(), warnings: [], materialized: [] }, 0);
     } catch (error) {
       node = null;
@@ -553,6 +554,27 @@
       matrix: normalizeMatrix(raw.matrix),
       inverted: raw.inverted === true
     };
+  }
+
+  function sanitizeShapeClips(raw) {
+    if (!raw || typeof raw !== 'object') return [];
+    const entries = [];
+    if (raw.shapeClip) entries.push(raw.shapeClip);
+    if (Array.isArray(raw.shapeClips)) entries.push(...raw.shapeClips);
+    const clips = [];
+    for (const entry of entries.slice(0, 24)) {
+      const clean = sanitizeShapeClip(entry);
+      if (clean) clips.push(clean);
+    }
+    return clips;
+  }
+
+  function nodeShapeClips(node) {
+    if (!node) return [];
+    if (Array.isArray(node.shapeClips)) {
+      return node.shapeClip ? [...node.shapeClips, node.shapeClip] : node.shapeClips;
+    }
+    return node.shapeClip ? [node.shapeClip] : [];
   }
 
   function createShapeNode(type, options = {}) {
@@ -570,7 +592,7 @@
       w: width,
       h: height,
       clips: sanitizeClipPolygons(options.clips),
-      shapeClip: sanitizeShapeClip(options.shapeClip),
+      shapeClips: sanitizeShapeClips(options),
       fill,
       stroke: normalizeColor(options.stroke, '#1C1E27') || '#1C1E27',
       strokeWidth: clamp(finite(options.strokeWidth, 0), 0, 200),
@@ -596,7 +618,7 @@
       visible: true,
       locked: false,
       clips: [],
-      shapeClip: null,
+      shapeClips: [],
       children
     };
   }
@@ -614,8 +636,8 @@
 
   function applyLocalClips(node, bounds) {
     let result = bounds;
-    const shapeClip = node.shapeClip;
-    if (shapeClip && shapeClip.node && !shapeClip.inverted) {
+    for (const shapeClip of nodeShapeClips(node)) {
+      if (!shapeClip || !shapeClip.node || shapeClip.inverted) continue;
       const maskBounds = localBounds(shapeClip.node);
       const corners = [
         { x: maskBounds.minX, y: maskBounds.minY },
@@ -989,12 +1011,12 @@
     return `clip-${node.id}-${index}`;
   }
 
-  function nodeShapeClipId(node) {
-    return `shape-clip-${node.id}`;
+  function nodeShapeClipId(node, index) {
+    return `shape-clip-${node.id}-${index}`;
   }
 
-  function nodeShapeMaskId(node) {
-    return `shape-mask-${node.id}`;
+  function nodeShapeMaskId(node, index) {
+    return `shape-mask-${node.id}-${index}`;
   }
 
   function shapeClipGeometryMarkup(node, matrix, maskPaint = false) {
@@ -1016,25 +1038,26 @@
     return markup.replace(/\/>$/, ` transform="matrix(${matrixAttribute(matrix)})"/>`);
   }
 
-  function shapeClipDefMarkup(node) {
-    const shapeClip = node.shapeClip;
+  function shapeClipDefMarkup(node, index, shapeClip) {
     if (!shapeClip || !shapeClip.node) return '';
     if (shapeClip.inverted) {
       const geometry = shapeClipGeometryMarkup(shapeClip.node, shapeClip.matrix, true);
       if (!geometry) return '';
-      return `<mask id="${escapeAttr(nodeShapeMaskId(node))}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/>${geometry}</mask>`;
+      return `<mask id="${escapeAttr(nodeShapeMaskId(node, index))}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/>${geometry}</mask>`;
     }
     const geometry = shapeClipGeometryMarkup(shapeClip.node, shapeClip.matrix);
     if (!geometry) return '';
-    return `<clipPath id="${escapeAttr(nodeShapeClipId(node))}" clipPathUnits="userSpaceOnUse">${geometry}</clipPath>`;
+    return `<clipPath id="${escapeAttr(nodeShapeClipId(node, index))}" clipPathUnits="userSpaceOnUse">${geometry}</clipPath>`;
   }
 
   function renderClipDefs(nodes) {
     const defs = [];
     const walk = (node) => {
       if (!node || node.visible === false) return;
-      const shapeClipDef = shapeClipDefMarkup(node);
-      if (shapeClipDef) defs.push(shapeClipDef);
+      nodeShapeClips(node).forEach((shapeClip, index) => {
+        const shapeClipDef = shapeClipDefMarkup(node, index, shapeClip);
+        if (shapeClipDef) defs.push(shapeClipDef);
+      });
       const clips = Array.isArray(node.clips) ? node.clips : [];
       for (let index = 0; index < clips.length; index += 1) {
         const points = clips[index];
@@ -1059,10 +1082,13 @@
     let content = node.type === 'group'
       ? (node.children || []).map((child) => renderNodeMarkup(child, false, forExport)).join('')
       : shapeMarkup(node);
-    if (node.shapeClip && node.shapeClip.node) {
-      content = node.shapeClip.inverted
-        ? `<g mask="url(#${escapeAttr(nodeShapeMaskId(node))})">${content}</g>`
-        : `<g clip-path="url(#${escapeAttr(nodeShapeClipId(node))})">${content}</g>`;
+    const shapeClips = nodeShapeClips(node);
+    for (let index = shapeClips.length - 1; index >= 0; index -= 1) {
+      const shapeClip = shapeClips[index];
+      if (!shapeClip || !shapeClip.node) continue;
+      content = shapeClip.inverted
+        ? `<g mask="url(#${escapeAttr(nodeShapeMaskId(node, index))})">${content}</g>`
+        : `<g clip-path="url(#${escapeAttr(nodeShapeClipId(node, index))})">${content}</g>`;
     }
     for (let index = clips.length - 1; index >= 0; index -= 1) {
       const points = clips[index];
@@ -1799,7 +1825,7 @@
           <button type="button" class="action-btn${node.type === 'group' ? ' is-accent' : ''}" data-action="${node.type === 'group' ? 'ungroup' : 'center-canvas'}"><svg class="icon"><use href="#${actionIcon}"></use></svg>${actionLabel}</button>
           <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
           <button type="button" class="action-btn" data-action="crop-border" title="拖动外边框向内，保留框内部分"><svg class="icon"><use href="#i-crop"></use></svg>裁剪</button>
-          ${(Array.isArray(node.clips) && node.clips.length) || node.shapeClip ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
+          ${(Array.isArray(node.clips) && node.clips.length) || nodeShapeClips(node).length ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除</button>
         </div>
       </div>`;
@@ -1843,7 +1869,7 @@
           <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
           <button type="button" class="action-btn" data-action="merge-template" title="将所选图形组合为一个整体并保存到自定义模板"><svg class="icon"><use href="#i-template"></use></svg>合并为整体</button>
           <button type="button" class="action-btn" data-action="crop-border" title="拖动外边框向内，保留框内部分"><svg class="icon"><use href="#i-crop"></use></svg>裁剪</button>
-          ${nodes.some((item) => (Array.isArray(item.clips) && item.clips.length) || item.shapeClip) ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
+          ${nodes.some((item) => (Array.isArray(item.clips) && item.clips.length) || nodeShapeClips(item).length) ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除所选</button>
         </div>
       </div>
@@ -5641,11 +5667,12 @@
   }
 
   function clearSelectionClips() {
-    const nodes = selectedNodes().filter((node) => (Array.isArray(node.clips) && node.clips.length) || node.shapeClip);
+    const nodes = selectedNodes().filter((node) => (Array.isArray(node.clips) && node.clips.length) || nodeShapeClips(node).length);
     if (!nodes.length) return;
     runChange(() => {
       for (const node of nodes) {
         node.clips = [];
+        node.shapeClips = [];
         node.shapeClip = null;
       }
     });
@@ -5760,11 +5787,12 @@
     const before = captureDocument();
     const beforeSelection = [...selection];
     for (const target of targets) {
-      target.shapeClip = {
+      target.shapeClips = [...nodeShapeClips(target), {
         node: deepClone(mask),
         matrix: multiply(invertMatrix(target.matrix), mask.matrix),
         inverted
-      };
+      }];
+      target.shapeClip = null;
     }
     doc.nodes = doc.nodes.filter((node) => node.id !== mask.id);
     selection = targets.map((node) => node.id);
@@ -7407,7 +7435,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
         visible,
         locked,
         clips: sanitizeClipPolygons(raw.clips),
-        shapeClip: sanitizeShapeClip(raw.shapeClip),
+        shapeClips: sanitizeShapeClips(raw),
         children
       };
     }
@@ -7421,7 +7449,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       w: width,
       h: height,
       clips: sanitizeClipPolygons(raw.clips),
-      shapeClip: sanitizeShapeClip(raw.shapeClip),
+      shapeClips: sanitizeShapeClips(raw),
       fill: normalizeColor(raw.fill, '#5558E6') || '#5558E6',
       stroke: normalizeColor(raw.stroke, '#1C1E27') || '#1C1E27',
       strokeWidth: clamp(finite(raw.strokeWidth, 0), 0, 200),
