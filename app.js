@@ -8,8 +8,9 @@
   const STORAGE_KEY = 'shapecraft.workspace.v1';
   const MODE_KEY = 'shapecraft.mode.v1';
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
+  const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.4.0';
+  const APP_VERSION = '2.9.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -255,6 +256,12 @@
     dropOverlay: $('#dropOverlay'),
     shortcutsModal: $('#shortcutsModal'),
     closeShortcuts: $('#closeShortcuts'),
+    settingsBtn: $('#settingsBtn'),
+    settingsRailBtn: $('#settingsRailBtn'),
+    settingsModal: $('#settingsModal'),
+    settingsCloseBtn: $('#settingsCloseBtn'),
+    settingsDoneBtn: $('#settingsDoneBtn'),
+    settingMcNormalizeToggle: $('#settingMcNormalizeToggle'),
     modalExampleBtn: $('#modalExampleBtn'),
     exampleBtn: $('#exampleBtn'),
     helpRailBtn: $('#helpRailBtn'),
@@ -285,6 +292,20 @@
     templateNewBtn: $('#templateNewBtn'),
     templateSearch: $('#templateSearch'),
     templateFilters: $('#templateFilters'),
+    templateGroupFilters: $('#templateGroupFilters'),
+    templateGroupFilterSelect: $('#templateGroupFilterSelect'),
+    templateBatchBtn: $('#templateBatchBtn'),
+    templateBatchBar: $('#templateBatchBar'),
+    templateBatchCount: $('#templateBatchCount'),
+    templateBatchGroupSelect: $('#templateBatchGroupSelect'),
+    templateBatchApplyBtn: $('#templateBatchApplyBtn'),
+    templateBatchCancelBtn: $('#templateBatchCancelBtn'),
+    templateManageGroupsBtn: $('#templateManageGroupsBtn'),
+    templateGroupsModal: $('#templateGroupsModal'),
+    templateGroupsTree: $('#templateGroupsTree'),
+    templateGroupsCloseBtn: $('#templateGroupsCloseBtn'),
+    templateGroupsDoneBtn: $('#templateGroupsDoneBtn'),
+    templateGroupsNewRootBtn: $('#templateGroupsNewRootBtn'),
     templateGrid: $('#templateGrid'),
     templateEmpty: $('#templateEmpty'),
     templateEmptyTitle: $('#templateEmptyTitle'),
@@ -307,6 +328,7 @@
     mcPreviewSlot: $('#mcPreviewSlot'),
     mcPreviewCanvas: $('#mcPreviewCanvas'),
     mcCustomThumb: $('#mcCustomThumb'),
+    mcAnchorDot: $('#mcAnchorDot'),
     mcCustomTools: $('#mcCustomTools'),
     mcCustomScale: $('#mcCustomScale'),
     mcCustomSettingsBtn: $('#mcCustomSettingsBtn'),
@@ -315,8 +337,11 @@
     mcOrientation: $('#mcOrientation'),
     mcRotateButtons: $$('[data-mc-rotate]'),
     mcRotateReset: $('#mcRotateReset'),
+    mcBatchToggle: $('#mcBatchToggle'),
+    mcBatchReplaceToggle: $('#mcBatchReplaceToggle'),
     threeTransformButtons: $$('[data-transform-mode]'),
     threeSnapBtn: $('#threeSnapBtn'),
+    threeFreeOrbitBtn: $('#threeFreeOrbitBtn'),
     threeFrameBtn: $('#threeFrameBtn'),
     threeResetBtn: $('#threeResetBtn'),
     export2dGroup: $('#export2dGroup'),
@@ -331,6 +356,7 @@
   let doc = null;
   let selection = [];
   let selection3d = [];
+  let threeSelectionAnchorId = null;
   let mode = '2d';
   let activeTool = 'select';
   let zoom = 1;
@@ -352,6 +378,8 @@
   let lastSelectionSignature = '';
   let transformMode3D = 'translate';
   let snap3D = true;
+  let shiftDown = false;
+  let freeOrbit3D = false;
   let threeInitialized = false;
   let threeFailed = false;
   let threeRenderer = null;
@@ -390,16 +418,25 @@
   let mcTemplateId = null;
   let mcPlacementMode = 'snap';
   let mcManualRotation = { x: 0, y: 0, z: 0 };
+  let mcBatchMode = false;
+  let mcBatchReplace = false;
+  let mcBatchStart = null;
+  let threeBatchGhost = null;
   let templates = [];
+  let templateGroups = [];
   let activeTemplateId = null;
   let templateFilter = 'all';
+  let templateGroupFilter = 'all';
   let templateQuery = '';
+  let templateBatchMode = false;
+  let templateBatchSelection = new Set();
   let templateThumbRenderer = null;
   const templateThumbCache = new Map();
   let customPopoverMode = null;
   let customPopoverTimer = null;
   let templateMetaTimer = null;
   let templateStorageWarned = false;
+  let appSettings = { mcAutoNormalize: false };
 
   /* ------------------------------------------------------------------ *
    * Document & node modelling
@@ -2292,6 +2329,9 @@
     if (mode !== '3d' && mcMode) {
       mcMode = false;
       mcBlockType = null;
+      mcBatchMode = false;
+      mcBatchReplace = false;
+      clearMCBatchStart();
       applyMCModeCameraControls();
     }
     if (activeTool !== 'select') {
@@ -2484,6 +2524,7 @@
       threeScene = scene;
       threeCamera = camera;
       threeOrbit = orbit;
+      applyOrbitLimits();
       threeTransform = transform;
       threeRoot = root;
       threeHelperGroup = helperGroup;
@@ -2681,6 +2722,88 @@
     threeRoot.updateMatrixWorld(true);
   }
 
+  function createRainbowOutline(options = {}) {
+    const group = new THREE.Group();
+    group.name = 'Rainbow outline';
+    group.frustumCulled = false;
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const thickness = finite(options.thickness, 0.014);
+    const opacity = finite(options.opacity, 0.96);
+    const depthTest = options.depthTest !== false;
+    const renderOrder = finite(options.renderOrder, 20);
+    const bars = [];
+    for (let index = 0; index < 12; index += 1) {
+      const color = new THREE.Color().setHSL(index / 12, 0.82, 0.56);
+      const material = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthTest,
+        depthWrite: false,
+        toneMapped: false
+      });
+      const bar = new THREE.Mesh(geometry, material);
+      bar.frustumCulled = false;
+      bar.renderOrder = renderOrder;
+      group.add(bar);
+      bars.push(bar);
+    }
+    group.userData.bars = bars;
+    group.userData.geometry = geometry;
+    group.userData.thickness = thickness;
+    return group;
+  }
+
+  function updateRainbowOutline(outline, min, max, pad = 0.006) {
+    if (!outline) return;
+    const bars = outline.userData.bars;
+    if (!Array.isArray(bars) || bars.length !== 12) return;
+    const thickness = finite(outline.userData.thickness, 0.014);
+    const minX = min.x - pad;
+    const minY = min.y - pad;
+    const minZ = min.z - pad;
+    const maxX = max.x + pad;
+    const maxY = max.y + pad;
+    const maxZ = max.z + pad;
+    const sizeX = maxX - minX;
+    const sizeY = maxY - minY;
+    const sizeZ = maxZ - minZ;
+    let index = 0;
+    const placeBar = (x, y, z, sx, sy, sz) => {
+      const bar = bars[index];
+      index += 1;
+      bar.position.set(x, y, z);
+      bar.scale.set(sx, sy, sz);
+    };
+    for (const y of [minY, maxY]) {
+      for (const z of [minZ, maxZ]) {
+        placeBar((minX + maxX) / 2, y, z, sizeX + thickness, thickness, thickness);
+      }
+    }
+    for (const x of [minX, maxX]) {
+      for (const z of [minZ, maxZ]) {
+        placeBar(x, (minY + maxY) / 2, z, thickness, sizeY + thickness, thickness);
+      }
+    }
+    for (const x of [minX, maxX]) {
+      for (const y of [minY, maxY]) {
+        placeBar(x, y, (minZ + maxZ) / 2, thickness, thickness, sizeZ + thickness);
+      }
+    }
+    outline.visible = true;
+  }
+
+  function updateRainbowOutlineFromObject(outline, object, pad = 0.008) {
+    if (!outline || !object) return;
+    object.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) {
+      outline.visible = false;
+      return;
+    }
+    updateRainbowOutline(outline, box.min, box.max, pad);
+  }
+
   function clear3DSelectionHelpers() {
     if (!threeHelperGroup) return;
     for (const child of [...threeHelperGroup.children]) {
@@ -2705,19 +2828,13 @@
     for (const node of nodes) {
       const object = threeObjectMap.get(node.id);
       if (!object) continue;
-      const helper = new THREE.BoxHelper(object, 0x5558e6);
-      helper.material.dispose();
-      helper.material = new THREE.LineDashedMaterial({
-        color: 0x5558e6,
-        dashSize: 0.13,
-        gapSize: 0.1,
-        transparent: true,
-        opacity: 0.9,
-        depthTest: true,
-        depthWrite: false
+      const helper = createRainbowOutline({
+        thickness: 0.016,
+        opacity: 0.96,
+        depthTest: false,
+        renderOrder: 20
       });
-      helper.computeLineDistances();
-      helper.renderOrder = 20;
+      updateRainbowOutlineFromObject(helper, object, 0.01);
       threeHelperGroup.add(helper);
       threeSelectionHelpers.push({ helper, nodeId: node.id });
     }
@@ -2733,10 +2850,8 @@
   function update3DSelectionHelperGeometry() {
     for (const item of threeSelectionHelpers) {
       const object = threeObjectMap.get(item.nodeId);
-      if (object) {
-        item.helper.setFromObject(object);
-        item.helper.computeLineDistances();
-      }
+      if (!object) continue;
+      updateRainbowOutlineFromObject(item.helper, object, 0.01);
     }
   }
 
@@ -2745,7 +2860,7 @@
     if (mcMode) {
       const template = getMCTemplate();
       const placementHint = template && !templateFitsSingleBlock(template)
-        ? '顶点吸附'
+        ? (mcPlacementMode === 'rotate' ? '绕顶点旋转' : '顶点吸附')
         : '可吸附 / 旋转';
       els.threeStatus.textContent = template
         ? `MC · 自定义物块 ${template.name} · ${templateMCScaleLabel(template)} · ${placementHint}`
@@ -2782,14 +2897,62 @@
   function setSelection3D(ids, additive = false) {
     const next = additive ? [...new Set([...selection3d, ...ids])] : [...new Set(ids)];
     selection3d = sanitize3DSelection(next);
+    if (!additive || !threeSelectionAnchorId || !selection3d.includes(threeSelectionAnchorId)) {
+      threeSelectionAnchorId = selection3d[0] || null;
+    }
     refresh3DSelectionUI();
   }
 
   function toggleSelection3D(id) {
-    if (selection3d.includes(id)) selection3d = selection3d.filter((entry) => entry !== id);
+    const wasSelected = selection3d.includes(id);
+    if (wasSelected) selection3d = selection3d.filter((entry) => entry !== id);
     else selection3d = [...selection3d, id];
     selection3d = sanitize3DSelection(selection3d);
+    if (!wasSelected) threeSelectionAnchorId = id;
+    else if (threeSelectionAnchorId === id) threeSelectionAnchorId = selection3d[0] || null;
     refresh3DSelectionUI();
+  }
+
+  function select3DRange(fromId, toId) {
+    if (!threeInitialized || !threeRoot) return false;
+    const fromObject = threeObjectMap.get(fromId);
+    const toObject = threeObjectMap.get(toId);
+    if (!fromObject || !toObject) return false;
+    threeRoot.updateMatrixWorld(true);
+    const centerOf = (object) => {
+      const box = new THREE.Box3().setFromObject(object);
+      if (!box.isEmpty()) return box.getCenter(new THREE.Vector3());
+      const node = findTop3DNode(object.userData.nodeId);
+      return new THREE.Vector3(node ? node.position.x : 0, node ? node.position.y : 0, node ? node.position.z : 0);
+    };
+    const fromCenter = centerOf(fromObject);
+    const toCenter = centerOf(toObject);
+    const min = new THREE.Vector3(
+      Math.min(fromCenter.x, toCenter.x),
+      Math.min(fromCenter.y, toCenter.y),
+      Math.min(fromCenter.z, toCenter.z)
+    );
+    const max = new THREE.Vector3(
+      Math.max(fromCenter.x, toCenter.x),
+      Math.max(fromCenter.y, toCenter.y),
+      Math.max(fromCenter.z, toCenter.z)
+    );
+    const epsilon = 0.0001;
+    const ids = [];
+    for (const node of doc.scene3d.nodes) {
+      if (node.visible === false || node.locked) continue;
+      const object = threeObjectMap.get(node.id);
+      if (!object) continue;
+      const center = centerOf(object);
+      if (center.x < min.x - epsilon || center.x > max.x + epsilon) continue;
+      if (center.y < min.y - epsilon || center.y > max.y + epsilon) continue;
+      if (center.z < min.z - epsilon || center.z > max.z + epsilon) continue;
+      ids.push(node.id);
+    }
+    if (!ids.length) return false;
+    selection3d = sanitize3DSelection(ids);
+    refresh3DSelectionUI();
+    return true;
   }
 
   function pick3D(clientX, clientY) {
@@ -2914,6 +3077,7 @@
       const camera = new THREE.OrthographicCamera(-1.05, 1.05, 1.05, -1.05, 0.01, 20);
       camera.position.set(2.3, 1.9, 2.7);
       camera.lookAt(0, 0, 0);
+      camera.userData.thumbSpan = 1.05;
 
       mcThumbRenderer = renderer;
       mcThumbScene = scene;
@@ -2924,6 +3088,18 @@
       mcThumbFailed = true;
       return false;
     }
+  }
+
+  function setMCThumbCameraSpan(span) {
+    if (!mcThumbCamera) return;
+    const value = Math.max(0.65, span);
+    if (mcThumbCamera.userData.thumbSpan === value) return;
+    mcThumbCamera.userData.thumbSpan = value;
+    mcThumbCamera.left = -value;
+    mcThumbCamera.right = value;
+    mcThumbCamera.top = value;
+    mcThumbCamera.bottom = -value;
+    mcThumbCamera.updateProjectionMatrix();
   }
 
   function clearMCThumbMesh() {
@@ -2954,6 +3130,7 @@
     mcThumbScene.add(mesh);
     mcThumbMesh = mesh;
     mcThumbType = type;
+    setMCThumbCameraSpan(1.05);
     return true;
   }
 
@@ -2962,7 +3139,7 @@
     const size = template3DSize(template);
     const fitToBlock = templateFitsSingleBlock(template);
     const factor = fitToBlock && size && size.max > 1.0001 ? 1 / size.max : 1;
-    const key = `${template.id}|${template.updatedAt}|${factor.toFixed(6)}`;
+    const key = `${template.id}|${template.updatedAt}|${factor.toFixed(6)}|${fitToBlock ? 'single' : 'original'}`;
     if (mcThumbMesh && mcThumbTemplateKey === key && !mcThumbType) return true;
     clearMCThumbMesh();
     const clone = deepClone(template.payload.node);
@@ -2981,10 +3158,33 @@
       disposeThreeObject(object);
       return false;
     }
-    const center = box.getCenter(new THREE.Vector3());
-    object.position.x -= center.x;
-    object.position.y -= center.y;
-    object.position.z -= center.z;
+    if (fitToBlock) {
+      const center = box.getCenter(new THREE.Vector3());
+      object.position.x -= center.x;
+      object.position.y -= center.y;
+      object.position.z -= center.z;
+      setMCThumbCameraSpan(1.05);
+    } else {
+      // Original-size groups are shown around the center of their minimum-
+      // coordinate vertex block, matching the placement pivot.
+      const anchor = new THREE.Vector3(
+        box.min.x + 0.5,
+        box.min.y + 0.5,
+        box.min.z + 0.5
+      );
+      object.position.x -= anchor.x;
+      object.position.y -= anchor.y;
+      object.position.z -= anchor.z;
+      let radius = 0;
+      for (const x of [box.min.x, box.max.x]) {
+        for (const y of [box.min.y, box.max.y]) {
+          for (const z of [box.min.z, box.max.z]) {
+            radius = Math.max(radius, anchor.distanceTo(new THREE.Vector3(x, y, z)));
+          }
+        }
+      }
+      setMCThumbCameraSpan(Math.max(1.05, radius * 1.15));
+    }
     container.frustumCulled = false;
     mcThumbScene.add(container);
     mcThumbMesh = container;
@@ -2995,14 +3195,17 @@
 
   function updateMCThumb() {
     const template = getMCTemplate();
-    const liveTemplate = !!template && templateFitsSingleBlock(template) && mcPlacementMode === 'rotate';
+    const liveTemplate = !!template && mcPlacementMode === 'rotate';
     const livePrimitive = !template && !!mcBlockType && mcPlacementMode === 'rotate';
     const active = mode === '3d' && mcMode && (liveTemplate || livePrimitive);
     if (!active || mcThumbFailed || !ensureMCThumbRenderer()
       || (liveTemplate ? !setMCThumbTemplate(template) : !setMCThumbType(mcBlockType))) {
       if (els.mcPreviewSlot) els.mcPreviewSlot.classList.remove('is-preview');
+      if (els.mcAnchorDot) els.mcAnchorDot.hidden = true;
       return;
     }
+    const originalTemplate = liveTemplate && template && !templateFitsSingleBlock(template);
+    if (els.mcAnchorDot) els.mcAnchorDot.hidden = !originalTemplate;
     const rotation = mcManualRotation;
     mcThumbMesh.rotation.set(
       (rotation.x * Math.PI) / 180,
@@ -3010,12 +3213,17 @@
       (rotation.z * Math.PI) / 180
     );
     if (threeCamera && threeOrbit) {
+      const span = mcThumbCamera.userData.thumbSpan || 1.05;
+      const distance = Math.max(4, span * 3.4);
       const viewDirection = new THREE.Vector3().subVectors(threeCamera.position, threeOrbit.target);
       if (viewDirection.lengthSq() < 1e-6) viewDirection.set(2.3, 1.9, 2.7);
-      viewDirection.normalize().multiplyScalar(4);
+      viewDirection.normalize().multiplyScalar(distance);
       mcThumbCamera.position.copy(viewDirection);
       mcThumbCamera.up.set(0, 1, 0);
       mcThumbCamera.lookAt(0, 0, 0);
+      mcThumbCamera.near = 0.01;
+      mcThumbCamera.far = Math.max(80, distance + span * 4);
+      mcThumbCamera.updateProjectionMatrix();
     }
     mcThumbRenderer.render(mcThumbScene, mcThumbCamera);
     if (els.mcPreviewSlot) els.mcPreviewSlot.classList.add('is-preview');
@@ -3043,69 +3251,20 @@
   }
 
   function createMCHighlight() {
-    const group = new THREE.Group();
-    group.name = 'MC colored highlight';
-    group.visible = false;
-    group.frustumCulled = false;
-    const geometry = new THREE.BoxGeometry(1, 1, 1);
-    const axisColors = [0xff7d5e, 0x1fb39a, 0x3f8efc];
-    const materials = axisColors.map((color) => new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
+    const group = createRainbowOutline({
+      thickness: 0.012,
       opacity: 0.98,
       depthTest: false,
-      depthWrite: false,
-      toneMapped: false
-    }));
-    const bars = [];
-    for (let index = 0; index < 12; index += 1) {
-      const bar = new THREE.Mesh(geometry, materials[Math.floor(index / 4)]);
-      bar.frustumCulled = false;
-      bar.renderOrder = 30;
-      group.add(bar);
-      bars.push(bar);
-    }
-    group.userData.bars = bars;
-    group.userData.geometry = geometry;
+      renderOrder: 30
+    });
+    group.name = 'MC rainbow highlight';
+    group.visible = false;
     return group;
   }
 
   function setMCHighlightBox(min, max, pad = 0.006) {
     if (!threeMcHighlight) return;
-    const bars = threeMcHighlight.userData.bars;
-    if (!Array.isArray(bars) || bars.length !== 12) return;
-    const thickness = 0.012;
-    const minX = min.x - pad;
-    const minY = min.y - pad;
-    const minZ = min.z - pad;
-    const maxX = max.x + pad;
-    const maxY = max.y + pad;
-    const maxZ = max.z + pad;
-    const sizeX = maxX - minX;
-    const sizeY = maxY - minY;
-    const sizeZ = maxZ - minZ;
-    let index = 0;
-    const placeBar = (x, y, z, sx, sy, sz) => {
-      const bar = bars[index];
-      index += 1;
-      bar.position.set(x, y, z);
-      bar.scale.set(sx, sy, sz);
-    };
-    for (const y of [minY, maxY]) {
-      for (const z of [minZ, maxZ]) {
-        placeBar((minX + maxX) / 2, y, z, sizeX + thickness, thickness, thickness);
-      }
-    }
-    for (const x of [minX, maxX]) {
-      for (const z of [minZ, maxZ]) {
-        placeBar(x, (minY + maxY) / 2, z, thickness, sizeY + thickness, thickness);
-      }
-    }
-    for (const x of [minX, maxX]) {
-      for (const y of [minY, maxY]) {
-        placeBar(x, y, (minZ + maxZ) / 2, thickness, thickness, sizeZ + thickness);
-      }
-    }
+    updateRainbowOutline(threeMcHighlight, min, max, pad);
   }
 
   function hideMCHighlight() {
@@ -3185,9 +3344,6 @@
     if (els.tools3dLabel) els.tools3dLabel.textContent = active ? '方块栏' : '3D 对象';
     const selectedTemplate = active ? getMCTemplate() : null;
     const customSelected = !!selectedTemplate;
-    const singleBlockTemplate = selectedTemplate ? templateFitsSingleBlock(selectedTemplate) : true;
-    const originalCustom = !!(selectedTemplate && !singleBlockTemplate);
-    if (originalCustom) mcPlacementMode = 'snap';
     const hasMCSelection = !!mcBlockType || customSelected;
     if (els.mcTypeLabel) {
       els.mcTypeLabel.textContent = selectedTemplate
@@ -3199,18 +3355,17 @@
     }
     if (els.mcClearBtn) els.mcClearBtn.disabled = !hasMCSelection;
     const rotateMode = mcPlacementMode === 'rotate';
-    const rotationControlsVisible = active && rotateMode && !originalCustom;
+    const rotationControlsVisible = active && rotateMode;
     if (els.mcPlacementSwitch) {
       els.mcPlacementSwitch.dataset.mode = mcPlacementMode;
       els.mcPlacementSwitch.hidden = false;
     }
     for (const button of els.mcModeOptions) {
       const selected = button.dataset.mcMode === mcPlacementMode;
-      const disabled = originalCustom && button.dataset.mcMode === 'rotate';
       button.classList.toggle('is-active', selected);
       button.setAttribute('aria-checked', String(selected));
-      button.disabled = disabled;
-      button.title = disabled ? '按原样放置仅支持吸附' : '';
+      button.disabled = false;
+      button.title = '';
     }
     if (els.mcOrientation) els.mcOrientation.hidden = !rotationControlsVisible;
     if (els.mcCustomTools) els.mcCustomTools.hidden = !customSelected;
@@ -3249,6 +3404,15 @@
     if (els.mcRotateReset) {
       els.mcRotateReset.disabled = !rotationControlsVisible
         || (!mcManualRotation.x && !mcManualRotation.y && !mcManualRotation.z);
+    }
+    if (els.mcBatchToggle) {
+      els.mcBatchToggle.classList.toggle('is-on', mcBatchMode);
+      els.mcBatchToggle.setAttribute('aria-checked', String(mcBatchMode));
+    }
+    if (els.mcBatchReplaceToggle) {
+      els.mcBatchReplaceToggle.classList.toggle('is-on', mcBatchReplace);
+      els.mcBatchReplaceToggle.setAttribute('aria-checked', String(mcBatchReplace));
+      els.mcBatchReplaceToggle.disabled = !active || !mcBatchMode;
     }
     for (const button of els.add3dButtons) {
       button.classList.toggle('is-mc-active', active && !customSelected && button.dataset.add3d === mcBlockType);
@@ -3330,12 +3494,16 @@
     mcMode = next;
     mcBlockType = null;
     mcTemplateId = null;
+    mcBatchMode = false;
+    mcBatchReplace = false;
+    clearMCBatchStart();
     selection3d = [];
+    threeSelectionAnchorId = null;
     if (next) {
       mcPlacementMode = 'snap';
       mcManualRotation = { x: 0, y: 0, z: 0 };
     }
-    const normalized = next ? normalizeAllBlockSizes() : 0;
+    const normalized = next && appSettings.mcAutoNormalize ? normalizeAllBlockSizes() : 0;
     applyMCModeCameraControls();
     if (normalized > 0) {
       pushPast(before, previousSelection, previousSelection3D);
@@ -3361,6 +3529,7 @@
 
   function setMCBlockType(type) {
     if (!mcMode) return;
+    clearMCBatchStart();
     mcTemplateId = null;
     mcBlockType = type && PRIMITIVES_3D[type] ? type : null;
     if (selection3d.length) setSelection3D([]);
@@ -3372,9 +3541,9 @@
     if (!mcMode) return;
     const template = templates.find((item) => item.id === id && item.mode === '3d');
     if (!template) return;
+    clearMCBatchStart();
     mcTemplateId = template.id;
     mcBlockType = null;
-    if (!templateFitsSingleBlock(template)) mcPlacementMode = 'snap';
     if (selection3d.length) setSelection3D([]);
     updateMCModeUI();
     renderCustomRail();
@@ -3384,19 +3553,13 @@
 
   function setMCPlacementMode(next) {
     if (next !== 'snap' && next !== 'rotate') return;
-    const template = getMCTemplate();
-    if (next === 'rotate' && template && !templateFitsSingleBlock(template)) {
-      toast('按原样放置的自定义物块仅支持吸附', 'default', 2200);
-      return;
-    }
+    clearMCBatchStart();
     mcPlacementMode = next;
     updateMCModeUI();
   }
 
   function rotateMCPending(axis) {
     if (!mcMode || mcPlacementMode !== 'rotate') return;
-    const template = getMCTemplate();
-    if (template && !templateFitsSingleBlock(template)) return;
     if (!Object.prototype.hasOwnProperty.call(mcManualRotation, axis)) return;
     mcManualRotation[axis] = (mcManualRotation[axis] + 90) % 360;
     updateMCModeUI();
@@ -3461,6 +3624,208 @@
     return true;
   }
 
+  function hideMCBatchGhost() {
+    if (threeBatchGhost) threeBatchGhost.visible = false;
+  }
+
+  function clearMCBatchStart() {
+    mcBatchStart = null;
+    hideMCBatchGhost();
+  }
+
+  function ensureMCBatchGhost() {
+    if (threeBatchGhost || !threeScene) return;
+    const group = new THREE.Group();
+    group.name = 'MC batch ghost';
+    group.visible = false;
+    const material = new THREE.MeshBasicMaterial({
+      color: 0x5558e6,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+    mesh.raycast = () => {};
+    mesh.renderOrder = 4;
+    group.add(mesh);
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      new THREE.LineBasicMaterial({
+        color: 0x1fb39a,
+        transparent: true,
+        opacity: 0.92,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false
+      })
+    );
+    edges.raycast = () => {};
+    edges.renderOrder = 5;
+    group.add(edges);
+    threeScene.add(group);
+    threeBatchGhost = group;
+  }
+
+  function showMCBatchGhost(cell) {
+    ensureMCBatchGhost();
+    if (!threeBatchGhost) return;
+    threeBatchGhost.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
+    threeBatchGhost.visible = true;
+  }
+
+  function buildBatchPrimitiveNode(type, cell, face) {
+    const snapping = mcPlacementMode === 'snap';
+    const rotation = snapping
+      ? mcSnapRotationForFace(face)
+      : { ...mcManualRotation };
+    const metrics = mcBlockMetrics(type);
+    const extents = mcOrientedExtents(metrics, rotation);
+    const node = createShape3D(type, {
+      position: {
+        x: cell.x + 0.5,
+        y: cell.y + extents.y / 2,
+        z: cell.z + 0.5
+      },
+      rotation,
+      scale: { x: metrics.scale, y: metrics.scale, z: metrics.scale },
+      color: PRIMITIVES_3D[type].blockColor
+    });
+    return node;
+  }
+
+  function buildBatchTemplateClone(template, cell, face) {
+    if (!template || !template.payload || !template.payload.node) return null;
+    if (!templateFitsSingleBlock(template)) return null;
+    const clone = deepClone(template.payload.node);
+    reassign3DIds(clone);
+    clearTemplateFlags3D(clone);
+    const size = template3DSize(template);
+    const factor = size && size.max > 1.0001 ? 1 / size.max : 1;
+    if (factor !== 1) {
+      clone.scale.x = round(clone.scale.x * factor, 6);
+      clone.scale.y = round(clone.scale.y * factor, 6);
+      clone.scale.z = round(clone.scale.z * factor, 6);
+    }
+    const baseQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      (clone.rotation.x * Math.PI) / 180,
+      (clone.rotation.y * Math.PI) / 180,
+      (clone.rotation.z * Math.PI) / 180,
+      'XYZ'
+    ));
+    const modeRotation = mcPlacementMode === 'snap'
+      ? mcSnapRotationForFace(face)
+      : { ...mcManualRotation };
+    const modeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      (modeRotation.x * Math.PI) / 180,
+      (modeRotation.y * Math.PI) / 180,
+      (modeRotation.z * Math.PI) / 180,
+      'XYZ'
+    ));
+    const combined = modeQuat.multiply(baseQuat);
+    const euler = new THREE.Euler().setFromQuaternion(combined, 'XYZ');
+    clone.rotation.x = (euler.x * 180) / Math.PI;
+    clone.rotation.y = (euler.y * 180) / Math.PI;
+    clone.rotation.z = (euler.z * 180) / Math.PI;
+    if (clone.type === 'group') clone.mcCellOutline = true;
+
+    const tempGroup = new THREE.Group();
+    const tempObject = build3DObject(clone, tempGroup, false);
+    tempGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(tempObject);
+    if (box.isEmpty()) {
+      tempGroup.remove(tempObject);
+      disposeThreeObject(tempObject);
+      return null;
+    }
+    const extents = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const targetCenter = new THREE.Vector3(
+      cell.x + 0.5,
+      cell.y + extents.y / 2,
+      cell.z + 0.5
+    );
+    clone.position.x += targetCenter.x - center.x;
+    clone.position.y += targetCenter.y - center.y;
+    clone.position.z += targetCenter.z - center.z;
+    tempGroup.remove(tempObject);
+    disposeThreeObject(tempObject);
+    return clone;
+  }
+
+  function fillMCBatch(start, end, type, template) {
+    const minX = Math.min(start.cell.x, end.cell.x);
+    const minY = Math.min(start.cell.y, end.cell.y);
+    const minZ = Math.min(start.cell.z, end.cell.z);
+    const maxX = Math.max(start.cell.x, end.cell.x);
+    const maxY = Math.max(start.cell.y, end.cell.y);
+    const maxZ = Math.max(start.cell.z, end.cell.z);
+    const count = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+    if (count > 1024) {
+      toast('批量放置范围过大，请缩小到 1024 格以内', 'default', 2400);
+      return;
+    }
+    const rangeBox = new THREE.Box3(
+      new THREE.Vector3(minX, minY, minZ),
+      new THREE.Vector3(maxX + 1, maxY + 1, maxZ + 1)
+    );
+    let placed = 0;
+    let skipped = 0;
+    let removed = 0;
+    runChange(() => {
+      if (mcBatchReplace) {
+        doc.scene3d.nodes = doc.scene3d.nodes.filter((node) => {
+          if (node.visible === false || node.locked) return true;
+          const object = threeObjectMap.get(node.id);
+          if (!object) return true;
+          object.updateMatrixWorld(true);
+          if (new THREE.Box3().setFromObject(object).intersectsBox(rangeBox)) {
+            removed += 1;
+            return false;
+          }
+          return true;
+        });
+      }
+      const cells = [];
+      for (let x = minX; x <= maxX; x += 1) {
+        for (let y = minY; y <= maxY; y += 1) {
+          for (let z = minZ; z <= maxZ; z += 1) {
+            const cell = { x, y, z };
+            if (mcCellIsFree(cell)) cells.push(cell);
+            else skipped += 1;
+          }
+        }
+      }
+      for (const cell of cells) {
+        if (template) {
+          const clone = buildBatchTemplateClone(template, cell, start.face);
+          if (!clone) {
+            skipped += 1;
+            continue;
+          }
+          clone.name = uniqueDocumentName3D(template.name);
+          doc.scene3d.nodes.push(clone);
+          placed += 1;
+        } else {
+          const node = buildBatchPrimitiveNode(type, cell, start.face);
+          if (!node) {
+            skipped += 1;
+            continue;
+          }
+          doc.scene3d.nodes.push(node);
+          placed += 1;
+        }
+      }
+      selection3d = [];
+      threeSelectionAnchorId = null;
+    });
+    mcHoverDirty = true;
+    const replaceLabel = mcBatchReplace && removed ? `，替换 ${removed} 个已有物块` : '';
+    const skipLabel = skipped ? `，跳过 ${skipped} 格` : '';
+    toast(`批量放置完成：填充 ${placed} 格${replaceLabel}${skipLabel}`, placed ? 'success' : 'default', 2400);
+  }
+
   function placeMCTemplateAt(template, target) {
     if (!template || !template.payload || !template.payload.node || typeof THREE === 'undefined') return;
     const cell = target.cell;
@@ -3477,6 +3842,50 @@
       clone.scale.x = round(clone.scale.x * factor, 6);
       clone.scale.y = round(clone.scale.y * factor, 6);
       clone.scale.z = round(clone.scale.z * factor, 6);
+    }
+
+    let originalRotateAnchor = null;
+    if (!singleBlock && mcPlacementMode === 'rotate') {
+      // Original-size groups rotate around the center of their minimum-
+      // coordinate vertex block so that reference block stays in the target
+      // cell while the rest of the group swings around it.
+      const baseGroup = new THREE.Group();
+      const baseObject = build3DObject(clone, baseGroup, false);
+      baseGroup.updateMatrixWorld(true);
+      const baseBox = new THREE.Box3().setFromObject(baseObject);
+      if (!baseBox.isEmpty()) {
+        const anchor = new THREE.Vector3(
+          baseBox.min.x + 0.5,
+          baseBox.min.y + 0.5,
+          baseBox.min.z + 0.5
+        );
+        const baseQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+          (clone.rotation.x * Math.PI) / 180,
+          (clone.rotation.y * Math.PI) / 180,
+          (clone.rotation.z * Math.PI) / 180,
+          'XYZ'
+        ));
+        const manualQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+          (mcManualRotation.x * Math.PI) / 180,
+          (mcManualRotation.y * Math.PI) / 180,
+          (mcManualRotation.z * Math.PI) / 180,
+          'XYZ'
+        ));
+        const basePosition = new THREE.Vector3(clone.position.x, clone.position.y, clone.position.z);
+        const combined = manualQuat.clone().multiply(baseQuat);
+        const euler = new THREE.Euler().setFromQuaternion(combined, 'XYZ');
+        clone.rotation.x = (euler.x * 180) / Math.PI;
+        clone.rotation.y = (euler.y * 180) / Math.PI;
+        clone.rotation.z = (euler.z * 180) / Math.PI;
+        const offset = basePosition.sub(anchor).applyQuaternion(manualQuat);
+        const rotatedPosition = anchor.clone().add(offset);
+        clone.position.x = rotatedPosition.x;
+        clone.position.y = rotatedPosition.y;
+        clone.position.z = rotatedPosition.z;
+        originalRotateAnchor = anchor;
+      }
+      baseGroup.remove(baseObject);
+      disposeThreeObject(baseObject);
     }
 
     if (singleBlock) {
@@ -3529,6 +3938,11 @@
       dx = targetCenter.x - center.x;
       dy = targetCenter.y - center.y;
       dz = targetCenter.z - center.z;
+    } else if (mcPlacementMode === 'rotate' && originalRotateAnchor) {
+      // Keep the vertex block's center at the center of the target cell.
+      dx = cell.x + 0.5 - originalRotateAnchor.x;
+      dy = cell.y + 0.5 - originalRotateAnchor.y;
+      dz = cell.z + 0.5 - originalRotateAnchor.z;
     } else {
       // Original-size combined objects use the min-coordinate block as the
       // default vertex anchor. On a negative face the opposite corner is
@@ -3583,6 +3997,26 @@
     const cell = target.cell;
     if (cell.y < 0) {
       toast('方块不能放到地面以下', 'default', 2000);
+      return;
+    }
+    if (mcBatchMode) {
+      if (template && !templateFitsSingleBlock(template)) {
+        clearMCBatchStart();
+        toast('批量放置仅支持基础方块和缩到 1 格的自定义物块', 'default', 2600);
+        return;
+      }
+      if (!mcBatchStart) {
+        mcBatchStart = {
+          cell: { x: cell.x, y: cell.y, z: cell.z },
+          face: { axis: target.face.axis, sign: target.face.sign }
+        };
+        showMCBatchGhost(cell);
+        toast('批量放置：已记录起点，再次右键选择对角终点', 'success', 2400);
+        return;
+      }
+      const start = mcBatchStart;
+      clearMCBatchStart();
+      fillMCBatch(start, target, mcBlockType, template);
       return;
     }
     if (!mcCellIsFree(cell)) {
@@ -3684,12 +4118,22 @@
         toast('该 3D 对象已锁定，请先在图层列表中解锁', 'default', 2200);
         return;
       }
-      if (event.shiftKey) toggleSelection3D(id);
-      else setSelection3D([id]);
+      if (event.ctrlKey || event.metaKey) {
+        toggleSelection3D(id);
+      } else if (event.shiftKey) {
+        const anchor = threeSelectionAnchorId && selection3d.includes(threeSelectionAnchorId)
+          ? threeSelectionAnchorId
+          : selection3d[0];
+        if (anchor && anchor !== id) select3DRange(anchor, id);
+        else setSelection3D([id]);
+      } else {
+        setSelection3D([id]);
+      }
       return;
     }
-    if (!event.shiftKey && selection3d.length) {
+    if (!event.shiftKey && !event.ctrlKey && !event.metaKey && selection3d.length) {
       selection3d = [];
+      threeSelectionAnchorId = null;
       refresh3DSelectionUI();
     }
   }
@@ -3745,9 +4189,14 @@
     }
   }
 
+  function updateThreeTranslationSnap() {
+    if (!threeTransform) return;
+    threeTransform.setTranslationSnap(shiftDown ? 0.05 : (snap3D ? 0.25 : null));
+  }
+
   function configureThreeSnap() {
     if (!threeTransform) return;
-    threeTransform.setTranslationSnap(snap3D ? 0.25 : null);
+    updateThreeTranslationSnap();
     threeTransform.setRotationSnap(snap3D ? Math.PI / 12 : null);
     threeTransform.setScaleSnap(snap3D ? 0.1 : null);
     update3DTransformUI();
@@ -3761,6 +4210,27 @@
       threeTransform.visible = Boolean(threeTransform.object);
     }
     update3DTransformUI();
+  }
+
+  function updateOrbitLimitUI() {
+    if (!els.threeFreeOrbitBtn) return;
+    els.threeFreeOrbitBtn.classList.toggle('is-on', freeOrbit3D);
+    els.threeFreeOrbitBtn.setAttribute('aria-pressed', String(freeOrbit3D));
+    els.threeFreeOrbitBtn.title = freeOrbit3D
+      ? '恢复视角旋转限制'
+      : '关闭视角旋转限制，可仰视';
+  }
+
+  function applyOrbitLimits() {
+    if (!threeOrbit) return;
+    threeOrbit.maxPolarAngle = freeOrbit3D ? Math.PI - 0.001 : Math.PI * 0.495;
+    threeOrbit.update();
+    updateOrbitLimitUI();
+  }
+
+  function setFreeOrbit3D(next) {
+    freeOrbit3D = Boolean(next);
+    applyOrbitLimits();
   }
 
   function setSnap3D(next) {
@@ -3878,19 +4348,32 @@
       setMode('3d');
       if (mode !== '3d') return;
     }
-    const index = count3DShapes(doc.scene3d.nodes);
-    const angle = index * 2.399963;
-    const radius = index === 0 ? 0 : Math.min(3.8, 1.4 + index * 0.32);
-    const position = {
-      x: Math.cos(angle) * radius,
-      y: PRIMITIVES_3D[type].restHeight,
-      z: Math.sin(angle) * radius
+    const restHeight = PRIMITIVES_3D[type].restHeight;
+    const target = threeOrbit ? threeOrbit.target : new THREE.Vector3(0, 0.9, 0);
+    let position = {
+      x: target.x,
+      y: restHeight,
+      z: target.z
     };
+    if (threeCamera) {
+      const forward = new THREE.Vector3();
+      threeCamera.getWorldDirection(forward);
+      if (forward.y < -0.0001) {
+        const distance = (restHeight - threeCamera.position.y) / forward.y;
+        if (distance > 0) {
+          position = {
+            x: threeCamera.position.x + forward.x * distance,
+            y: restHeight,
+            z: threeCamera.position.z + forward.z * distance
+          };
+        }
+      }
+    }
     runChange(() => {
       const node = createShape3D(type, {
         position,
         color: nextPaletteColor3D(),
-        rotation: type === 'box' ? { x: 0, y: 18, z: 0 } : { x: 0, y: 0, z: 0 }
+        rotation: { x: 0, y: 0, z: 0 }
       });
       doc.scene3d.nodes.push(node);
       selection3d = [node.id];
@@ -4059,6 +4542,7 @@
     selection3d = doc.scene3d.nodes
       .filter((node) => node.visible !== false && !node.locked)
       .map((node) => node.id);
+    threeSelectionAnchorId = selection3d[0] || null;
     refresh3DSelectionUI();
   }
 
@@ -4225,7 +4709,7 @@
         <span class="welcome-kicker">${mcMode ? 'MC BLOCK EDITOR' : 'SPACE COMPOSER'}</span>
         <h2>${mcMode ? '方块编辑模式' : '把形状，放进空间'}</h2>
         <p>${mcMode
-          ? '在左侧方块栏选择模型，右键连续放置，左键破坏。所有模型会等比缩放到 1 个标准方块以内。'
+          ? '在左侧方块栏选择模型，右键连续放置，左键破坏。默认保留已有物块尺寸；可在顶部系统设置中开启「进入 MC 时缩放单体」。'
           : '添加基本体块，用三轴控制柄移动、旋转与缩放；让光影和材质塑造立体构图。'}</p>
       </div>
 
@@ -4268,11 +4752,15 @@
           <svg class="icon"><use href="#i-cube"></use></svg>
           <span>${mcMode
             ? '左键点击方块破坏；右键点击方块表面或地面放置。所选方块会保持选中，可一直放置；按 <b>Esc</b> 或点击“取消选择”结束。'
-            : '从左侧添加体块；选择对象后，场景中会出现移动、旋转与缩放控制轴。按住 <b>Shift</b> 点击可多选。'}</span>
+            : '从左侧添加体块；选择对象后，场景中会出现移动、旋转与缩放控制轴。按住 <b>Ctrl</b> 点击可多选；先选一个对象，再按住 <b>Shift</b> 点击另一个，可选中两者为对角范围的物块。'}</span>
         </div>
         ${mcMode ? `<div class="inspector-note" style="margin-top:7px">
           <svg class="icon"><use href="#i-snap"></use></svg>
-          <span>MC 面板的 <b>吸附 / 旋转</b> 滑块用于基础方块和「缩到 1 格」的自定义物块；<b>吸附模式</b>下以点击的放置面为地面，<b>旋转模式</b>下用 X/Y/Z 调整朝向，组合图形的小窗也会跟随视角与朝向实时旋转。「按原样」的自定义物块仅支持吸附，并以三轴最小坐标的顶点块对齐放置格。已放置的组合图形进入 MC 时保持原大小。</span>
+          <span>MC 面板的 <b>吸附 / 旋转</b> 滑块用于基础方块和全部自定义物块，包括「按原样」组合。<b>吸附模式</b>下以点击的放置面为地面；<b>旋转模式</b>下用 X/Y/Z 调整朝向，组合图形的小窗会跟随视角与朝向实时旋转。「按原样」组合的旋转以三轴最小坐标顶点块的中心为参照，顶点块保持在放置格内。从普通 3D 进入 MC 默认保留已有物块尺寸；可在顶部的系统设置中开启单体缩放。组合图形始终保留原大小。</span>
+        </div>
+        <div class="inspector-note" style="margin-top:7px">
+          <svg class="icon"><use href="#i-cube"></use></svg>
+          <span><b>批量放置</b>开启后，第一次右键只记录起点并显示半透明虚块，第二次右键填充两个位置为对角的全部格子；<b>替换已有</b>开启时会先清掉范围内的已有物块再填充。</span>
         </div>` : ''}
         <div class="action-grid" style="margin-top:9px">
           <button type="button" class="action-btn is-accent" data-3d-action="load-example"><svg class="icon"><use href="#i-shapes"></use></svg>载入 3D 示例</button>
@@ -4290,7 +4778,7 @@
         <div class="selection-icon is-group"><svg class="icon"><use href="#i-cube"></use></svg></div>
         <div class="selection-title">
           <span class="selection-name" style="pointer-events:none">已选择 ${nodes.length} 个对象</span>
-          <span class="selection-type">Shift 点击增减选择 · Ctrl+G 组合</span>
+          <span class="selection-type">Ctrl 点击增减选择 · Shift 点击范围选择 · Ctrl+G 组合</span>
         </div>
         <button type="button" class="icon-btn" data-3d-action="delete" title="删除所选" aria-label="删除所选">
           <svg class="icon"><use href="#i-trash"></use></svg>
@@ -4454,8 +4942,17 @@
       });
       return;
     }
-    if (event.shiftKey) toggleSelection3D(id);
-    else setSelection3D([id]);
+    if (event.ctrlKey || event.metaKey) {
+      toggleSelection3D(id);
+    } else if (event.shiftKey) {
+      const anchor = threeSelectionAnchorId && selection3d.includes(threeSelectionAnchorId)
+        ? threeSelectionAnchorId
+        : selection3d[0];
+      if (anchor && anchor !== id) select3DRange(anchor, id);
+      else setSelection3D([id]);
+    } else {
+      setSelection3D([id]);
+    }
   }
 
   function apply3DNumericProperty(node, group, axis, rawValue) {
@@ -4622,6 +5119,11 @@
         return;
       }
       if (mcMode) {
+        if (mcBatchStart) {
+          clearMCBatchStart();
+          toast('已取消批量放置起点', 'default', 1800);
+          return;
+        }
         if (mcBlockType) {
           setMCBlockType(null);
           return;
@@ -4748,9 +5250,65 @@
     closeContextMenu();
   }
 
+  function loadSettings() {
+    appSettings = { mcAutoNormalize: false };
+    try {
+      const raw = window.localStorage.getItem(SETTINGS_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && parsed.mcAutoNormalize === true) appSettings.mcAutoNormalize = true;
+    } catch (error) {
+      appSettings = { mcAutoNormalize: false };
+    }
+    updateSettingsUI();
+  }
+
+  function saveSettings() {
+    try {
+      window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(appSettings));
+    } catch (error) {
+      // Restricted storage should not block changing settings for this session.
+    }
+  }
+
+  function updateSettingsUI() {
+    if (!els.settingMcNormalizeToggle) return;
+    els.settingMcNormalizeToggle.setAttribute('aria-checked', String(appSettings.mcAutoNormalize));
+  }
+
+  function setMcAutoNormalize(value) {
+    appSettings.mcAutoNormalize = value === true;
+    saveSettings();
+    updateSettingsUI();
+    toast(
+      appSettings.mcAutoNormalize
+        ? '已开启：进入 MC 时把独立单体缩放到 1 个方块以内'
+        : '已关闭：进入 MC 时保留已有物块的实际尺寸',
+      'success',
+      2400
+    );
+  }
+
+  function openSettingsModal() {
+    closeMenus();
+    hideCustomPopover();
+    if (els.shortcutsModal && !els.shortcutsModal.hidden) closeModal();
+    if (!els.settingsModal) return;
+    updateSettingsUI();
+    els.settingsModal.hidden = false;
+    if (els.settingsCloseBtn) els.settingsCloseBtn.focus({ preventScroll: true });
+  }
+
+  function closeSettingsModal() {
+    if (!els.settingsModal || els.settingsModal.hidden) return;
+    els.settingsModal.hidden = true;
+    const returnTarget = els.settingsBtn && els.settingsBtn.offsetParent ? els.settingsBtn : els.settingsRailBtn;
+    if (returnTarget) returnTarget.focus({ preventScroll: true });
+  }
+
   function openModal() {
     closeMenus();
     hideCustomPopover();
+    if (els.settingsModal && !els.settingsModal.hidden) closeSettingsModal();
     els.shortcutsModal.hidden = false;
     els.closeShortcuts.focus({ preventScroll: true });
   }
@@ -5327,6 +5885,7 @@
   function onCanvasPointerDown(event) {
     if (mode === '3d') return;
     if (event.button === 2) return;
+    if (els.settingsModal && !els.settingsModal.hidden) return;
     if (!els.shortcutsModal.hidden) return;
     if (event.target.closest('.canvas-floating, .empty-card, .artboard-badge')) return;
     if (event.target.closest('button') && !event.target.closest('[data-handle]')) return;
@@ -5396,6 +5955,7 @@
 
   function onWheel(event) {
     if (mode === '3d') return;
+    if (els.settingsModal && !els.settingsModal.hidden) return;
     if (!els.shortcutsModal.hidden) return;
     if (event.target.closest('.canvas-floating')) return;
     event.preventDefault();
@@ -5427,10 +5987,28 @@
   }
 
   function onKeyDown(event) {
+    if (event.key === 'Shift') {
+      shiftDown = true;
+      updateThreeTranslationSnap();
+    }
+    if (els.templateGroupsModal && !els.templateGroupsModal.hidden) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeTemplateGroupsModal();
+      }
+      return;
+    }
     if (els.templateModal && !els.templateModal.hidden) {
       if (event.key === 'Escape') {
         event.preventDefault();
         closeTemplateModal();
+      }
+      return;
+    }
+    if (els.settingsModal && !els.settingsModal.hidden) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeSettingsModal();
       }
       return;
     }
@@ -5573,6 +6151,10 @@
   }
 
   function onKeyUp(event) {
+    if (event.key === 'Shift') {
+      shiftDown = false;
+      updateThreeTranslationSnap();
+    }
     if (event.key === ' ' || event.code === 'Space') {
       spaceDown = false;
       els.canvasSurface.classList.remove('is-space');
@@ -5581,6 +6163,10 @@
 
   function onWindowBlur() {
     spaceDown = false;
+    if (shiftDown) {
+      shiftDown = false;
+      updateThreeTranslationSnap();
+    }
     threePointerDown = null;
     els.canvasSurface.classList.remove('is-space');
     if (drag) cancelActiveGesture();
@@ -6186,10 +6772,12 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     const helpersVisible = threeHelperGroup ? threeHelperGroup.visible : true;
     const gizmoVisible = threeTransform ? threeTransform.visible : false;
     const mcHighlightVisible = threeMcHighlight ? threeMcHighlight.visible : false;
+    const batchGhostVisible = threeBatchGhost ? threeBatchGhost.visible : false;
     try {
       if (threeHelperGroup) threeHelperGroup.visible = false;
       if (threeTransform) threeTransform.visible = false;
       if (threeMcHighlight) threeMcHighlight.visible = false;
+      if (threeBatchGhost) threeBatchGhost.visible = false;
       threeRenderer.setPixelRatio(2);
       threeRenderer.setSize(rect.width, rect.height, false);
       threeCamera.aspect = rect.width / rect.height;
@@ -6231,6 +6819,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       if (threeHelperGroup) threeHelperGroup.visible = helpersVisible;
       if (threeTransform) threeTransform.visible = gizmoVisible;
       if (threeMcHighlight) threeMcHighlight.visible = mcHighlightVisible;
+      if (threeBatchGhost) threeBatchGhost.visible = batchGhostVisible;
       threeRenderer.setPixelRatio(oldRatio);
       resizeThree();
       if (mode === '3d') threeRenderer.render(threeScene, threeCamera);
@@ -6947,6 +7536,8 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       mode: raw.mode,
       name,
       note: String(raw.note || '').slice(0, 240),
+      group: String(raw.group || '').trim().slice(0, 32),
+      groupId: typeof raw.groupId === 'string' ? raw.groupId : null,
       pinned: raw.pinned === true,
       payload: { node },
       sourceType: node.type,
@@ -6958,13 +7549,51 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     };
   }
 
+  function sanitizeTemplateGroups(rawGroups) {
+    const groups = [];
+    if (!Array.isArray(rawGroups)) return groups;
+    const ids = new Set();
+    for (const raw of rawGroups) {
+      if (!raw || typeof raw !== 'object') continue;
+      const id = String(raw.id || '').trim();
+      const name = String(raw.name || '').trim().slice(0, 32);
+      if (!id || !name || ids.has(id)) continue;
+      ids.add(id);
+      groups.push({
+        id,
+        name,
+        parentId: raw.parentId ? String(raw.parentId) : null,
+        createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString()
+      });
+    }
+    const byId = new Map(groups.map((group) => [group.id, group]));
+    for (const group of groups) {
+      if (group.parentId === group.id || !byId.has(group.parentId)) group.parentId = null;
+    }
+    for (const group of groups) {
+      const seen = new Set([group.id]);
+      let parentId = group.parentId;
+      while (parentId) {
+        if (seen.has(parentId)) {
+          group.parentId = null;
+          break;
+        }
+        seen.add(parentId);
+        parentId = byId.get(parentId) ? byId.get(parentId).parentId : null;
+      }
+    }
+    return groups;
+  }
+
   function loadTemplates() {
     templates = [];
+    templateGroups = [];
     try {
       const saved = window.localStorage.getItem(TEMPLATE_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         const items = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.items) ? parsed.items : [];
+        templateGroups = sanitizeTemplateGroups(parsed && parsed.groups);
         const seen = new Set();
         for (const item of items) {
           const template = sanitizeTemplateRecord(item);
@@ -6972,6 +7601,29 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
           seen.add(template.id);
           templates.push(template);
         }
+        const rootGroups = new Map();
+        for (const group of templateGroups) {
+          if (!group.parentId && !rootGroups.has(group.name)) rootGroups.set(group.name, group);
+        }
+        for (const template of templates) {
+          if (template.groupId && findTemplateGroup(template.groupId)) continue;
+          template.groupId = null;
+          const legacyName = String(template.group || '').trim();
+          if (!legacyName) continue;
+          let group = rootGroups.get(legacyName);
+          if (!group) {
+            group = {
+              id: uid('grp'),
+              name: legacyName.slice(0, 32),
+              parentId: null,
+              createdAt: new Date().toISOString()
+            };
+            templateGroups.push(group);
+            rootGroups.set(group.name, group);
+          }
+          template.groupId = group.id;
+        }
+        for (const template of templates) template.group = '';
       }
     } catch (error) {
       console.warn('Unable to restore custom templates:', error);
@@ -6981,8 +7633,9 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
   function saveTemplates() {
     try {
       window.localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify({
-        version: 1,
-        items: templates
+        version: 2,
+        items: templates,
+        groups: templateGroups
       }));
       templateStorageWarned = false;
     } catch (error) {
@@ -7139,11 +7792,19 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     }
     const now = new Date().toISOString();
     const baseName = payload.node.name || (mode === '2d' ? '图形模板' : '3D 模板');
+    const activeGroupId = els.templateModal && !els.templateModal.hidden
+      && templateGroupFilter !== 'all'
+      && templateGroupFilter !== '__ungrouped__'
+      && findTemplateGroup(templateGroupFilter)
+      ? templateGroupFilter
+      : null;
     const template = {
       id: uid('tpl'),
       mode,
       name: templateUniqueName(baseName, mode),
       note: '',
+      group: '',
+      groupId: activeGroupId,
       pinned: false,
       payload: { node: payload.node },
       sourceType: payload.sourceType,
@@ -7402,13 +8063,312 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     return `<span class="${className}"><svg class="icon"><use href="#${templateSourceIcon(template)}"></use></svg></span>`;
   }
 
+  function findTemplateGroup(id) {
+    return id ? templateGroups.find((group) => group.id === id) || null : null;
+  }
+
+  function templateGroupIdOf(template) {
+    return template && findTemplateGroup(template.groupId) ? template.groupId : null;
+  }
+
+  function templateGroupName(id) {
+    const group = findTemplateGroup(id);
+    return group ? group.name : '';
+  }
+
+  function templateGroupPathArray(id) {
+    const path = [];
+    const seen = new Set();
+    let group = findTemplateGroup(id);
+    while (group && !seen.has(group.id)) {
+      seen.add(group.id);
+      path.unshift(group);
+      group = findTemplateGroup(group.parentId);
+    }
+    return path;
+  }
+
+  function templateGroupPathLabel(id, separator = ' / ') {
+    return templateGroupPathArray(id).map((group) => group.name).join(separator);
+  }
+
+  function templateGroupDepth(id) {
+    return Math.max(0, templateGroupPathArray(id).length - 1);
+  }
+
+  function templateGroupChildren(parentId) {
+    return templateGroups
+      .filter((group) => (group.parentId || null) === (parentId || null))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  }
+
+  function uniqueTemplateGroupName(base, parentId, excludeId = null) {
+    const used = new Set(templateGroupChildren(parentId)
+      .filter((group) => group.id !== excludeId)
+      .map((group) => group.name));
+    let candidate = String(base || '分组').trim().slice(0, 32) || '分组';
+    if (!used.has(candidate)) return candidate;
+    let index = 2;
+    while (used.has(`${candidate} ${index}`)) index += 1;
+    return `${candidate} ${index}`.slice(0, 32);
+  }
+
+  function templateGroupDescendantIds(id) {
+    const ids = [id];
+    const seen = new Set(ids);
+    let cursor = 0;
+    while (cursor < ids.length) {
+      const current = ids[cursor];
+      cursor += 1;
+      for (const child of templateGroups) {
+        if (child.parentId === current && !seen.has(child.id)) {
+          seen.add(child.id);
+          ids.push(child.id);
+        }
+      }
+    }
+    return ids;
+  }
+
+  function templateGroupOptions() {
+    const options = [];
+    const seen = new Set();
+    const walk = (parentId, depth) => {
+      for (const group of templateGroupChildren(parentId)) {
+        if (seen.has(group.id)) continue;
+        seen.add(group.id);
+        options.push({
+          id: group.id,
+          name: group.name,
+          depth,
+          path: templateGroupPathLabel(group.id)
+        });
+        walk(group.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return options;
+  }
+
+  function templateGroupDirectCount(id) {
+    return templates.filter((template) => templateGroupIdOf(template) === id).length;
+  }
+
+  function renderTemplateBatchGroupOptions() {
+    if (!els.templateBatchGroupSelect) return;
+    const current = els.templateBatchGroupSelect.value;
+    els.templateBatchGroupSelect.innerHTML = [
+      '<option value="__choose__">选择分组…</option>',
+      '<option value="__ungrouped__">未分组</option>',
+      ...templateGroupOptions().map((option) => `<option value="${escapeAttr(option.id)}">${'　'.repeat(option.depth)}${escapeHTML(option.path)}</option>`)
+    ].join('');
+    const valid = current === '__ungrouped__' || findTemplateGroup(current);
+    els.templateBatchGroupSelect.value = valid ? current : '__choose__';
+  }
+
+  function renderTemplateBatchBar() {
+    if (!els.templateBatchBar) return;
+    for (const id of [...templateBatchSelection]) {
+      if (!templates.some((template) => template.id === id)) templateBatchSelection.delete(id);
+    }
+    const count = templateBatchSelection.size;
+    if (els.templateBatchCount) els.templateBatchCount.textContent = `已选 ${count} 个模板`;
+    if (els.templateBatchBtn) {
+      els.templateBatchBtn.classList.toggle('is-active', templateBatchMode);
+      els.templateBatchBtn.textContent = templateBatchMode ? '退出批量' : '批量分组';
+    }
+    els.templateBatchBar.hidden = !templateBatchMode;
+    if (!templateBatchMode) return;
+    renderTemplateBatchGroupOptions();
+    if (els.templateBatchApplyBtn) {
+      const target = els.templateBatchGroupSelect ? els.templateBatchGroupSelect.value : '__choose__';
+      els.templateBatchApplyBtn.disabled = count === 0 || target === '__choose__';
+    }
+  }
+
+  function setTemplateBatchMode(enabled) {
+    templateBatchMode = Boolean(enabled);
+    if (!templateBatchMode) templateBatchSelection.clear();
+    if (els.templateGrid) els.templateGrid.classList.toggle('is-batch', templateBatchMode);
+    renderTemplateList();
+    renderTemplateBatchBar();
+  }
+
+  function toggleTemplateBatchSelection(id) {
+    if (!templateBatchMode || !templates.some((template) => template.id === id)) return;
+    if (templateBatchSelection.has(id)) templateBatchSelection.delete(id);
+    else templateBatchSelection.add(id);
+    const card = els.templateGrid && els.templateGrid.querySelector(`[data-template-card="${id}"]`);
+    if (card) card.classList.toggle('is-batch-selected', templateBatchSelection.has(id));
+    renderTemplateBatchBar();
+  }
+
+  function applyTemplateBatchGroup() {
+    if (!templateBatchMode || !els.templateBatchGroupSelect) return;
+    const target = els.templateBatchGroupSelect.value;
+    if (target === '__choose__') return;
+    const groupId = target === '__ungrouped__' ? null : (findTemplateGroup(target) ? target : null);
+    if (target !== '__ungrouped__' && !groupId) return;
+    const ids = new Set(templateBatchSelection);
+    if (!ids.size) {
+      toast('请先选择要归组的模板', 'default', 1800);
+      return;
+    }
+    const now = new Date().toISOString();
+    for (const template of templates) {
+      if (!ids.has(template.id)) continue;
+      template.groupId = groupId;
+      template.updatedAt = now;
+    }
+    saveTemplates();
+    templateBatchSelection.clear();
+    if (els.templateBatchGroupSelect) els.templateBatchGroupSelect.value = '__choose__';
+    refreshTemplateGroupViews();
+    renderTemplateBatchBar();
+    const label = groupId ? templateGroupPathLabel(groupId) : '未分组';
+    toast(`已将 ${ids.size} 个模板加入「${label}」`, 'success', 2200);
+  }
+
+  function refreshTemplateGroupViews() {
+    renderTemplateGroupFilters();
+    renderTemplateList();
+    renderTemplateDetail();
+    renderCustomRail();
+    if (templateBatchMode) renderTemplateBatchBar();
+    if (customPopoverMode && els.customPopover && !els.customPopover.hidden) {
+      renderCustomPopover(customPopoverMode);
+    }
+  }
+
+  function renderTemplateGroupsTree() {
+    if (!els.templateGroupsTree) return;
+    const rows = [];
+    const walk = (parentId, depth) => {
+      for (const group of templateGroupChildren(parentId)) {
+        const descendantIds = new Set(templateGroupDescendantIds(group.id));
+        const count = templates.filter((template) => descendantIds.has(templateGroupIdOf(template))).length;
+        rows.push(`<div class="template-group-row" style="--depth:${depth}" data-template-group-row="${escapeAttr(group.id)}">
+          <span class="template-group-row-icon"><svg class="icon"><use href="#i-group"></use></svg></span>
+          <span class="template-group-row-name" title="${escapeAttr(templateGroupPathLabel(group.id))}">${escapeHTML(group.name)}</span>
+          <span class="template-group-row-count">${count} 个模板</span>
+          <span class="template-group-row-actions">
+            <button type="button" data-template-group-action="add" data-template-group-id="${escapeAttr(group.id)}">＋子分组</button>
+            <button type="button" data-template-group-action="rename" data-template-group-id="${escapeAttr(group.id)}">重命名</button>
+            <button type="button" class="is-danger" data-template-group-action="delete" data-template-group-id="${escapeAttr(group.id)}">删除</button>
+          </span>
+        </div>`);
+        walk(group.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    els.templateGroupsTree.innerHTML = rows.length
+      ? rows.join('')
+      : '<div class="template-groups-empty"><svg class="icon"><use href="#i-group"></use></svg><span>还没有分组。新建根分组后，可在任意分组下继续添加子分组。</span></div>';
+  }
+
+  function openTemplateGroupsModal() {
+    if (!els.templateGroupsModal) return;
+    closeMenus();
+    hideCustomPopover();
+    renderTemplateGroupsTree();
+    els.templateGroupsModal.hidden = false;
+    if (els.templateGroupsCloseBtn) els.templateGroupsCloseBtn.focus({ preventScroll: true });
+  }
+
+  function closeTemplateGroupsModal() {
+    if (!els.templateGroupsModal || els.templateGroupsModal.hidden) return;
+    els.templateGroupsModal.hidden = true;
+    if (els.templateManageGroupsBtn) els.templateManageGroupsBtn.focus({ preventScroll: true });
+  }
+
+  function createTemplateGroup(parentId = null) {
+    const parent = parentId ? findTemplateGroup(parentId) : null;
+    if (parentId && !parent) return;
+    const name = window.prompt(parent ? `在「${parent.name}」下新建子分组` : '新建根分组', '新分组');
+    if (name === null) return;
+    const clean = String(name).trim().slice(0, 32);
+    if (!clean) {
+      toast('分组名称不能为空', 'default', 1800);
+      return;
+    }
+    const siblings = templateGroupChildren(parent ? parent.id : null);
+    if (siblings.some((group) => group.name === clean)) {
+      toast('同一级下已经有同名分组', 'default', 2200);
+      return;
+    }
+    templateGroups.push({
+      id: uid('grp'),
+      name: clean,
+      parentId: parent ? parent.id : null,
+      createdAt: new Date().toISOString()
+    });
+    saveTemplates();
+    renderTemplateGroupsTree();
+    refreshTemplateGroupViews();
+    toast(`已新建分组「${clean}」`, 'success', 1800);
+  }
+
+  function renameTemplateGroup(groupId) {
+    const group = findTemplateGroup(groupId);
+    if (!group) return;
+    const name = window.prompt('重命名分组', group.name);
+    if (name === null) return;
+    const clean = String(name).trim().slice(0, 32);
+    if (!clean) {
+      toast('分组名称不能为空', 'default', 1800);
+      return;
+    }
+    const siblings = templateGroupChildren(group.parentId);
+    if (siblings.some((item) => item.id !== group.id && item.name === clean)) {
+      toast('同一级下已经有同名分组', 'default', 2200);
+      return;
+    }
+    group.name = clean;
+    saveTemplates();
+    renderTemplateGroupsTree();
+    refreshTemplateGroupViews();
+    toast('分组名称已更新', 'success', 1600);
+  }
+
+  function deleteTemplateGroup(groupId) {
+    const group = findTemplateGroup(groupId);
+    if (!group) return;
+    const parentId = group.parentId || null;
+    if (!window.confirm(`删除分组「${group.name}」？其中的模板和子分组会移到上一级，根分组中的内容会变为未分组。`)) return;
+    templates.forEach((template) => {
+      if (template.groupId === group.id) template.groupId = parentId;
+    });
+    for (const child of templateGroups.filter((item) => item.parentId === group.id)) {
+      child.name = uniqueTemplateGroupName(child.name, parentId, child.id);
+      child.parentId = parentId;
+    }
+    templateGroups = templateGroups.filter((item) => item.id !== group.id);
+    if (templateGroupFilter === group.id) {
+      templateGroupFilter = parentId || 'all';
+    }
+    saveTemplates();
+    renderTemplateGroupsTree();
+    refreshTemplateGroupViews();
+    toast('分组已删除，内容已移到上一级', 'default', 2000);
+  }
+
   function filteredTemplates() {
     const query = templateQuery.trim().toLowerCase();
     return templates
       .filter((template) => {
         if (templateFilter !== 'all' && template.mode !== templateFilter) return false;
+        if (templateGroupFilter !== 'all') {
+          const groupId = templateGroupIdOf(template);
+          if (templateGroupFilter === '__ungrouped__') {
+            if (groupId) return false;
+          } else {
+            const allowed = new Set(templateGroupDescendantIds(templateGroupFilter));
+            if (!groupId || !allowed.has(groupId)) return false;
+          }
+        }
         if (!query) return true;
-        return `${template.name} ${template.note} ${template.sourceLabel}`.toLowerCase().includes(query);
+        const groupPath = templateGroupPathLabel(templateGroupIdOf(template));
+        return `${template.name} ${template.note} ${template.sourceLabel} ${groupPath}`.toLowerCase().includes(query);
       })
       .sort((a, b) => (Number(b.pinned) - Number(a.pinned))
         || (Date.parse(b.updatedAt) - Date.parse(a.updatedAt)));
@@ -7466,7 +8426,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       if (!items.length) {
         els.customPopoverList.innerHTML = '<div class="custom-popover-empty">这个模式下还没有自定义模板。<br>选中图形后保存，或打开管理面板新建。</div>';
       } else {
-        els.customPopoverList.innerHTML = items.map((template) => {
+        const itemMarkup = (template) => {
           const thumb = templateThumb(template);
           const thumbMarkup = thumb
             ? `<span class="custom-popover-thumb" style="background-image:url('${escapeAttr(thumb)}')"></span>`
@@ -7479,7 +8439,27 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
               <small>${escapeHTML(template.note || template.sourceLabel)}</small>
             </span>
           </button>`;
-        }).join('');
+        };
+        const hasGroups = items.some((template) => templateGroupIdOf(template));
+        if (!hasGroups) {
+          els.customPopoverList.innerHTML = items.map(itemMarkup).join('');
+        } else {
+          const groups = new Map();
+          for (const template of items) {
+            const group = templateGroupIdOf(template) || '';
+            if (!groups.has(group)) groups.set(group, []);
+            groups.get(group).push(template);
+          }
+          const ids = templateGroupOptions()
+            .map((option) => option.id)
+            .filter((id) => groups.has(id));
+          if (groups.has('')) ids.push('');
+          els.customPopoverList.innerHTML = ids.map((groupId) => {
+            const groupItems = groups.get(groupId) || [];
+            const label = groupId ? templateGroupPathLabel(groupId) : '未分组';
+            return `<div class="custom-popover-group-head">${escapeHTML(label)}<span>${groupItems.length}</span></div>${groupItems.map(itemMarkup).join('')}`;
+          }).join('');
+        }
       }
     }
     if (els.customPopoverFoot) {
@@ -7536,7 +8516,12 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     const mcScale = cardSize
       ? (cardSize.max > 1.0001 && template.mcScale === 'original' ? '原样' : '1格')
       : null;
-    return `<button type="button" class="template-card${template.id === activeTemplateId ? ' is-active' : ''}" data-template-card="${escapeAttr(template.id)}">
+    const groupId = templateGroupIdOf(template);
+    const groupName = templateGroupName(groupId);
+    const groupPath = templateGroupPathLabel(groupId);
+    const batchSelected = templateBatchMode && templateBatchSelection.has(template.id);
+    return `<button type="button" class="template-card${template.id === activeTemplateId ? ' is-active' : ''}${batchSelected ? ' is-batch-selected' : ''}" data-template-card="${escapeAttr(template.id)}">
+      <span class="template-card-check" aria-hidden="true"></span>
       <span class="template-card-thumb">${thumbMarkup}${pin}</span>
       <span class="template-card-copy">
         <strong>${escapeHTML(template.name)}</strong>
@@ -7544,6 +8529,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       </span>
       <span class="template-card-meta">
         <span class="template-mode-badge${template.mode === '3d' ? ' is-3d' : ''}">${templateModeLabel(template.mode)}</span>
+        ${groupName ? `<span class="template-card-group" title="${escapeAttr(groupPath)}">${escapeHTML(groupName)}</span>` : ''}
         <span>${escapeHTML(template.sourceLabel)}</span>
         ${mcScale ? `<span class="template-card-mc">MC ${escapeHTML(mcScale)}</span>` : ''}
       </span>
@@ -7555,6 +8541,29 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     for (const button of $$('[data-template-filter]', els.templateFilters)) {
       button.classList.toggle('is-active', button.dataset.templateFilter === templateFilter);
     }
+  }
+
+  function renderTemplateGroupFilters() {
+    if (!els.templateGroupFilters || !els.templateGroupFilterSelect) return;
+    const options = templateGroupOptions();
+    if (!templateGroups.length) {
+      templateGroupFilter = 'all';
+      els.templateGroupFilters.hidden = true;
+      els.templateGroupFilterSelect.innerHTML = '';
+      return;
+    }
+    if (templateGroupFilter !== 'all'
+      && templateGroupFilter !== '__ungrouped__'
+      && !findTemplateGroup(templateGroupFilter)) {
+      templateGroupFilter = 'all';
+    }
+    els.templateGroupFilterSelect.innerHTML = [
+      '<option value="all">全部分组</option>',
+      ...options.map((option) => `<option value="${escapeAttr(option.id)}">${'　'.repeat(option.depth)}${escapeHTML(option.path)}</option>`),
+      '<option value="__ungrouped__">未分组</option>'
+    ].join('');
+    els.templateGroupFilterSelect.value = templateGroupFilter;
+    els.templateGroupFilters.hidden = false;
   }
 
   function updateTemplateNewState() {
@@ -7570,9 +8579,35 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
 
   function renderTemplateList() {
     if (!els.templateGrid) return;
+    els.templateGrid.classList.toggle('is-batch', templateBatchMode);
     const filtered = filteredTemplates();
     ensureActiveTemplate();
-    els.templateGrid.innerHTML = filtered.map(templateCardMarkup).join('');
+    const hasGrouped = filtered.some((template) => templateGroupIdOf(template))
+      || templateGroupFilter === '__ungrouped__'
+      || (templateGroupFilter !== 'all' && templateGroups.length > 0);
+    if (!hasGrouped) {
+      els.templateGrid.innerHTML = filtered.map(templateCardMarkup).join('');
+    } else {
+      const groups = new Map();
+      for (const template of filtered) {
+        const group = templateGroupIdOf(template) || '';
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(template);
+      }
+      const sections = [];
+      const ordered = templateGroupOptions()
+        .map((option) => option.id)
+        .filter((id) => groups.has(id));
+      if (groups.has('')) ordered.push('');
+      for (const group of ordered) {
+        const items = groups.get(group) || [];
+        if (!items.length) continue;
+        const label = group ? templateGroupPathLabel(group) : '未分组';
+        sections.push(`<div class="template-group-heading"><span>${escapeHTML(label)}</span><small>${items.length}</small></div>`);
+        sections.push(items.map(templateCardMarkup).join(''));
+      }
+      els.templateGrid.innerHTML = sections.join('');
+    }
     els.templateGrid.hidden = filtered.length === 0;
     if (els.templateEmpty) {
       els.templateEmpty.hidden = filtered.length > 0;
@@ -7582,7 +8617,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       }
       if (els.templateEmptyCopy) {
         els.templateEmptyCopy.textContent = hasAny
-          ? '换个关键词，或切换 2D / 3D 类型筛选再试。'
+          ? '换个关键词，或切换 2D / 3D 类型 / 分组筛选再试。'
           : '在画布或 3D 场景中选中一个图形，点击「存为模板」或「从当前选中新建」。';
       }
       if (els.templateEmptyNewBtn) els.templateEmptyNewBtn.hidden = hasAny;
@@ -7620,6 +8655,13 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       <label class="template-field">备注
         <textarea data-template-field="note" maxlength="240" placeholder="记录这个模板的用途或特征…">${escapeHTML(template.note)}</textarea>
       </label>
+      <label class="template-field">分组
+        <select data-template-field="groupId">
+          <option value="">未分组</option>
+          ${templateGroupOptions().map((option) => `<option value="${escapeAttr(option.id)}"${templateGroupIdOf(template) === option.id ? ' selected' : ''}>${'　'.repeat(option.depth)}${escapeHTML(option.path)}</option>`).join('')}
+        </select>
+        <small class="template-group-hint">在「管理分组」中新建层级分组</small>
+      </label>
       ${template.mode === '3d' ? (largeTemplate ? `
         <div class="template-field">MC 放置大小
           <div class="template-mc-scale" role="group" aria-label="MC 放置大小">
@@ -7628,7 +8670,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
           </div>
           <small class="template-mc-size">原始尺寸 ${formatNumber(size.x, 2)} × ${formatNumber(size.y, 2)} × ${formatNumber(size.z, 2)}</small>
           <small class="template-mc-scale-hint">${mcScale === 'original'
-            ? '<b>按原样：</b>MC 中仅吸附，三轴最小坐标的顶点块对齐放置格。'
+            ? '<b>按原样：</b>MC 中可吸附或绕顶点旋转；旋转以三轴最小坐标顶点块的中心为参照，顶点块保持在放置格内。'
             : '<b>缩到 1 格：</b>MC 中可像单个方块一样吸附与旋转。'}</small>
         </div>` : '<div class="template-mc-scale-note">尺寸已适合 1 个方块，可直接在 MC 中吸附、旋转或放置</div>') : ''}
       <div class="template-detail-actions">
@@ -7663,9 +8705,11 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
 
   function renderTemplateModal() {
     renderTemplateFilters();
+    renderTemplateGroupFilters();
     renderTemplateList();
     renderTemplateDetail();
     updateTemplateNewState();
+    renderTemplateBatchBar();
     if (els.templateSearch) els.templateSearch.value = templateQuery;
   }
 
@@ -7674,7 +8718,10 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     if (!els.shortcutsModal.hidden) closeModal();
     hideCustomPopover();
     templateFilter = filterMode === '2d' || filterMode === '3d' ? filterMode : 'all';
+    templateGroupFilter = 'all';
     templateQuery = '';
+    templateBatchMode = false;
+    templateBatchSelection.clear();
     activeTemplateId = selectedId && templates.some((template) => template.id === selectedId)
       ? selectedId
       : null;
@@ -7684,9 +8731,14 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
 
   function closeTemplateModal() {
     if (!els.templateModal || els.templateModal.hidden) return;
+    if (els.templateGroupsModal && !els.templateGroupsModal.hidden) closeTemplateGroupsModal();
     const template = templates.find((item) => item.id === activeTemplateId);
     if (template && !template.name.trim()) template.name = '自定义模板';
     els.templateModal.hidden = true;
+    templateBatchMode = false;
+    templateBatchSelection.clear();
+    if (els.templateBatchBar) els.templateBatchBar.hidden = true;
+    if (els.templateGrid) els.templateGrid.classList.remove('is-batch');
     window.clearTimeout(templateMetaTimer);
     saveTemplates();
     renderCustomRail();
@@ -7700,6 +8752,8 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       template.name = String(value).slice(0, 48);
     } else if (field === 'note') {
       template.note = String(value).slice(0, 240);
+    } else if (field === 'groupId') {
+      template.groupId = findTemplateGroup(value) ? value : null;
     }
     template.updatedAt = new Date().toISOString();
     scheduleTemplateSave();
@@ -7712,18 +8766,36 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
   function finalizeTemplateMeta() {
     const template = templates.find((item) => item.id === activeTemplateId);
     if (template && !template.name.trim()) template.name = '自定义模板';
+    if (template && template.groupId && !findTemplateGroup(template.groupId)) template.groupId = null;
     window.clearTimeout(templateMetaTimer);
     saveTemplates();
+    renderTemplateGroupFilters();
+    const previousActive = activeTemplateId;
     renderTemplateList();
+    const visible = filteredTemplates();
+    const activeVisible = activeTemplateId && visible.some((item) => item.id === activeTemplateId);
+    if (activeTemplateId !== previousActive || !activeVisible) renderTemplateDetail();
     renderCustomRail();
   }
 
   function onTemplateModalClick(event) {
     const card = event.target.closest('[data-template-card]');
     if (card) {
+      if (templateBatchMode) {
+        toggleTemplateBatchSelection(card.dataset.templateCard);
+        return;
+      }
       activeTemplateId = card.dataset.templateCard;
       renderTemplateList();
       renderTemplateDetail();
+      return;
+    }
+    if (event.target.closest('#templateBatchBtn')) {
+      setTemplateBatchMode(!templateBatchMode);
+      return;
+    }
+    if (event.target.closest('#templateBatchCancelBtn')) {
+      setTemplateBatchMode(false);
       return;
     }
     const filter = event.target.closest('[data-template-filter]');
@@ -7731,6 +8803,11 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       templateFilter = filter.dataset.templateFilter;
       ensureActiveTemplate();
       renderTemplateModal();
+      return;
+    }
+
+    if (event.target.closest('#templateManageGroupsBtn')) {
+      openTemplateGroupsModal();
       return;
     }
     if (event.target.closest('#templateNewBtn') || event.target.closest('#templateEmptyNewBtn')) {
@@ -7800,6 +8877,20 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     els.shortcutsBtn.addEventListener('click', openModal);
     els.helpRailBtn.addEventListener('click', openModal);
     els.closeShortcuts.addEventListener('click', closeModal);
+    if (els.settingsBtn) els.settingsBtn.addEventListener('click', openSettingsModal);
+    if (els.settingsRailBtn) els.settingsRailBtn.addEventListener('click', openSettingsModal);
+    if (els.settingsCloseBtn) els.settingsCloseBtn.addEventListener('click', closeSettingsModal);
+    if (els.settingsDoneBtn) els.settingsDoneBtn.addEventListener('click', closeSettingsModal);
+    if (els.settingMcNormalizeToggle) {
+      els.settingMcNormalizeToggle.addEventListener('click', () => {
+        setMcAutoNormalize(!appSettings.mcAutoNormalize);
+      });
+    }
+    if (els.settingsModal) {
+      els.settingsModal.addEventListener('pointerdown', (event) => {
+        if (event.target === els.settingsModal) closeSettingsModal();
+      });
+    }
 
     for (const [button, templateMode] of [[els.customBtn2d, '2d'], [els.customBtn3d, '3d']]) {
       if (!button) continue;
@@ -7856,7 +8947,51 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       if (els.templateDetail) {
         els.templateDetail.addEventListener('input', onTemplateDetailInput);
         els.templateDetail.addEventListener('change', (event) => {
-          if (event.target.closest('[data-template-field]')) finalizeTemplateMeta();
+          const field = event.target.closest('[data-template-field]');
+          if (!field) return;
+          if (field.dataset.templateField === 'groupId') updateTemplateMeta('groupId', field.value);
+          finalizeTemplateMeta();
+        });
+        els.templateDetail.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && event.target.matches('input[data-template-field]')) {
+            event.preventDefault();
+            event.target.blur();
+          }
+        });
+      }
+      if (els.templateGroupFilterSelect) {
+        els.templateGroupFilterSelect.addEventListener('change', () => {
+          templateGroupFilter = els.templateGroupFilterSelect.value || 'all';
+          ensureActiveTemplate();
+          renderTemplateModal();
+        });
+      }
+      if (els.templateBatchGroupSelect) {
+        els.templateBatchGroupSelect.addEventListener('change', () => {
+          if (!els.templateBatchApplyBtn) return;
+          const target = els.templateBatchGroupSelect.value;
+          els.templateBatchApplyBtn.disabled = templateBatchSelection.size === 0 || target === '__choose__';
+        });
+      }
+      if (els.templateBatchApplyBtn) {
+        els.templateBatchApplyBtn.addEventListener('click', applyTemplateBatchGroup);
+      }
+    }
+    if (els.templateGroupsModal) {
+      els.templateGroupsModal.addEventListener('pointerdown', (event) => {
+        if (event.target === els.templateGroupsModal) closeTemplateGroupsModal();
+      });
+      if (els.templateGroupsCloseBtn) els.templateGroupsCloseBtn.addEventListener('click', closeTemplateGroupsModal);
+      if (els.templateGroupsDoneBtn) els.templateGroupsDoneBtn.addEventListener('click', closeTemplateGroupsModal);
+      if (els.templateGroupsNewRootBtn) els.templateGroupsNewRootBtn.addEventListener('click', () => createTemplateGroup(null));
+      if (els.templateGroupsTree) {
+        els.templateGroupsTree.addEventListener('click', (event) => {
+          const action = event.target.closest('[data-template-group-action]');
+          if (!action) return;
+          const groupId = action.dataset.templateGroupId;
+          if (action.dataset.templateGroupAction === 'add') createTemplateGroup(groupId);
+          else if (action.dataset.templateGroupAction === 'rename') renameTemplateGroup(groupId);
+          else if (action.dataset.templateGroupAction === 'delete') deleteTemplateGroup(groupId);
         });
       }
     }
@@ -7884,6 +9019,9 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       button.addEventListener('click', () => setTransformMode3D(button.dataset.transformMode));
     }
     els.threeSnapBtn.addEventListener('click', () => setSnap3D(!snap3D));
+    if (els.threeFreeOrbitBtn) {
+      els.threeFreeOrbitBtn.addEventListener('click', () => setFreeOrbit3D(!freeOrbit3D));
+    }
     els.threeFrameBtn.addEventListener('click', () => focus3DSelection());
     els.threeResetBtn.addEventListener('click', () => reset3DView());
     if (els.mcModeBtn) els.mcModeBtn.addEventListener('click', () => setMCMode(!mcMode));
@@ -7901,6 +9039,24 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       button.addEventListener('click', () => rotateMCPending(button.dataset.mcRotate));
     }
     if (els.mcRotateReset) els.mcRotateReset.addEventListener('click', resetMCRotation);
+    if (els.mcBatchToggle) {
+      els.mcBatchToggle.addEventListener('click', () => {
+        if (!mcMode) return;
+        mcBatchMode = !mcBatchMode;
+        if (!mcBatchMode) {
+          mcBatchReplace = false;
+          clearMCBatchStart();
+        }
+        updateMCModeUI();
+      });
+    }
+    if (els.mcBatchReplaceToggle) {
+      els.mcBatchReplaceToggle.addEventListener('click', () => {
+        if (!mcMode || !mcBatchMode) return;
+        mcBatchReplace = !mcBatchReplace;
+        updateMCModeUI();
+      });
+    }
 
     els.importBtn.addEventListener('click', () => els.fileInput.click());
     els.fileInput.addEventListener('change', async () => {
@@ -8039,6 +9195,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
   function init() {
     loadInitialDocument();
     loadTemplates();
+    loadSettings();
     wireEvents();
     renderAll();
     renderCustomRail();
@@ -8058,6 +9215,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     getSelection3D: () => [...selection3d],
     getMode: () => mode,
     getScene3D: () => (doc ? deepClone(doc.scene3d) : null),
+    getSettings: () => ({ ...appSettings }),
     exportSVG: () => (doc ? buildExportSVG() : ''),
     fitView,
     fit3DView

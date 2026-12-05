@@ -111,6 +111,12 @@
       <symbol id="i-help" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.7 2.7 0 0 1 5.2 1c0 1.7-2.4 1.8-2.4 3.5"/><circle cx="12.3" cy="17.3" r=".9" fill="currentColor" stroke="none"/>
       </symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="M4 7h8M17 7h3M4 17h3M12 17h8"/><circle cx="14.5" cy="7" r="2.4"/><circle cx="8.5" cy="17" r="2.4"/>
+      </symbol>
+      <symbol id="i-orbit" viewBox="0 0 24 24">
+        <path d="M4 12a8 8 0 0 1 13.7-5.6M20 12a8 8 0 0 1-13.7 5.6"/><path d="M17 3.5v3.2h-3.2M7 20.5v-3.2h3.2"/>
+      </symbol>
       <symbol id="i-close" viewBox="0 0 24 24">
         <path d="m6 6 12 12M18 6 6 18"/>
       </symbol>
@@ -204,6 +210,9 @@
         </button>
         <button class="icon-btn top-help" id="shortcutsBtn" type="button" title="快捷键与帮助" aria-label="快捷键与帮助">
           <svg class="icon"><use href="#i-help"></use></svg>
+        </button>
+        <button class="icon-btn top-help" id="settingsBtn" type="button" title="系统设置" aria-label="系统设置">
+          <svg class="icon"><use href="#i-settings"></use></svg>
         </button>
         <button class="btn btn-soft" id="importBtn" type="button" title="导入工程文件 (JSON) 或 SVG 矢量图">
           <svg class="icon"><use href="#i-upload"></use></svg><span>导入</span>
@@ -310,6 +319,9 @@
           <button class="tool-btn tool-btn-quiet" type="button" id="helpRailBtn" title="快捷键与帮助">
             <svg class="icon"><use href="#i-help"></use></svg><span>帮助</span>
           </button>
+          <button class="tool-btn tool-btn-quiet" type="button" id="settingsRailBtn" title="系统设置">
+            <svg class="icon"><use href="#i-settings"></use></svg><span>设置</span>
+          </button>
         </div>
       </aside>
 
@@ -359,6 +371,7 @@
                   <canvas id="mcPreviewCanvas" class="mc-preview-canvas" width="80" height="80"></canvas>
                   <img id="mcCustomThumb" class="mc-custom-thumb" alt="">
                   <span class="mc-color" id="mcColorDot"></span>
+                  <span class="mc-anchor-dot" id="mcAnchorDot" title="放置参照点" hidden></span>
                 </span>
                 <span class="mc-panel-copy">
                   <strong id="mcTypeLabel">未选择方块</strong>
@@ -388,6 +401,14 @@
                   <button type="button" class="mc-custom-settings" id="mcCustomSettingsBtn" title="打开模板设置">设置</button>
                 </div>
               </div>
+              <div class="mc-batch-row">
+                <button type="button" class="mc-batch-toggle" id="mcBatchToggle" role="switch" aria-checked="false" title="批量放置：第一次右键记录起点，第二次右键填充对角范围">
+                  <span class="mc-batch-led" aria-hidden="true"></span>批量放置
+                </button>
+                <button type="button" class="mc-batch-toggle" id="mcBatchReplaceToggle" role="switch" aria-checked="false" disabled title="批量放置时替换范围内已有的物块">
+                  <span class="mc-batch-led" aria-hidden="true"></span>替换已有
+                </button>
+              </div>
             </div>
 
             <div class="three-status" id="threeStatus" aria-live="polite">未选择对象</div>
@@ -406,7 +427,7 @@
                 </button>
               </div>
               <span class="three-toolbar-sep"></span>
-              <button type="button" class="three-tool three-tool-quiet is-on" id="threeSnapBtn" title="网格与角度吸附" aria-pressed="true">
+              <button type="button" class="three-tool three-tool-quiet is-on" id="threeSnapBtn" title="网格与角度吸附（按住 Shift 移动时使用 0.05u 精细步长）" aria-pressed="true">
                 <svg class="icon"><use href="#i-snap"></use></svg><span>吸附</span>
               </button>
               <button type="button" class="three-tool three-tool-quiet" id="threeFrameBtn" title="聚焦所选 (F)" aria-label="聚焦所选">
@@ -414,6 +435,9 @@
               </button>
               <button type="button" class="three-tool three-tool-quiet" id="threeResetBtn" title="重置视角" aria-label="重置视角">
                 <svg class="icon"><use href="#i-home"></use></svg><span>视角</span>
+              </button>
+              <button type="button" class="three-tool three-tool-quiet" id="threeFreeOrbitBtn" title="关闭视角旋转限制，可仰视" aria-label="关闭视角旋转限制，可仰视" aria-pressed="false">
+                <svg class="icon"><use href="#i-orbit"></use></svg><span>自由视角</span>
               </button>
               <span class="three-toolbar-sep"></span>
               <button type="button" class="three-tool three-mc-toggle" id="mcModeBtn" title="进入 Minecraft 风格编辑模式" aria-pressed="false">
@@ -524,9 +548,12 @@
         <section>
           <h3>3D 空间</h3>
           <div class="shortcut-row"><span>普通 3D 变换</span><span class="kbd-group"><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd></span></div>
+          <div class="shortcut-row"><span>3D 多选</span><span class="kbd-group"><kbd>Ctrl</kbd><kbd>点击</kbd></span></div>
+          <div class="shortcut-row"><span>3D 对角范围选择</span><span class="kbd-group"><kbd>Shift</kbd><kbd>点击</kbd></span></div>
           <div class="shortcut-row"><span>聚焦所选</span><kbd>F</kbd></div>
           <div class="shortcut-row"><span>普通 3D 视角</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
           <div class="shortcut-row"><span>MC 破坏 / 放置</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
+          <div class="shortcut-row"><span>MC 批量放置</span><span class="kbd-group"><kbd>右键起点</kbd><kbd>右键终点</kbd></span></div>
           <div class="shortcut-row"><span>MC 转向 90°（旋转模式）</span><span class="kbd-group"><kbd>X</kbd><kbd>Y</kbd><kbd>Z</kbd></span></div>
           <div class="shortcut-row"><span>MC 旋转 / 平移</span><span class="kbd-group"><kbd>左键拖动</kbd><kbd>中键</kbd></span></div>
           <div class="shortcut-row"><span>适应 3D 场景</span><kbd>Shift 1</kbd></div>
@@ -548,6 +575,39 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <header class="modal-head">
+        <div>
+          <span class="modal-kicker">SYSTEM</span>
+          <h2 id="settingsTitle">系统设置</h2>
+        </div>
+        <button type="button" class="icon-btn" id="settingsCloseBtn" aria-label="关闭系统设置">
+          <svg class="icon"><use href="#i-close"></use></svg>
+        </button>
+      </header>
+      <div class="settings-body">
+        <section class="settings-group" aria-label="3D 与 MC">
+          <div class="settings-group-head">3D / MC</div>
+          <div class="settings-row">
+            <div class="settings-copy">
+              <strong>进入 MC 时缩放单体</strong>
+              <small>默认关闭。关闭时保留已有物块的实际尺寸；开启后，进入 MC 会把独立的单体块等比缩放到 1 个方块以内。组合图形始终保留原大小。</small>
+            </div>
+            <button type="button" class="settings-switch" id="settingMcNormalizeToggle" role="switch" aria-checked="false" aria-label="进入 MC 时缩放单体">
+              <span class="settings-switch-thumb"></span>
+            </button>
+          </div>
+        </section>
+        <p class="settings-note">设置保存在当前浏览器的本地存储中，不会写入工程文件，也不会上传。</p>
+      </div>
+      <footer class="modal-foot">
+        <p>关闭后不会影响已经放置的物块，只影响之后进入 MC 时的处理。</p>
+        <button type="button" class="btn btn-soft" id="settingsDoneBtn">完成</button>
+      </footer>
+    </div>
+  </div>
+
   <div class="modal-backdrop template-backdrop" id="templateModal" hidden>
     <div class="modal template-modal" role="dialog" aria-modal="true" aria-labelledby="templateTitle">
       <header class="modal-head template-modal-head">
@@ -556,6 +616,7 @@
           <h2 id="templateTitle">自定义图形模板</h2>
         </div>
         <div class="template-head-actions">
+          <button type="button" class="btn btn-soft" id="templateManageGroupsBtn"><svg class="icon"><use href="#i-group"></use></svg>管理分组</button>
           <button type="button" class="btn btn-soft" id="templateNewBtn"><svg class="icon"><use href="#i-plus"></use></svg>从当前选中新建</button>
           <button type="button" class="icon-btn" id="templateCloseBtn" aria-label="关闭"><svg class="icon"><use href="#i-close"></use></svg></button>
         </div>
@@ -572,6 +633,18 @@
               <button type="button" data-template-filter="2d">2D</button>
               <button type="button" data-template-filter="3d">3D</button>
             </div>
+            <button type="button" class="mini-btn template-batch-btn" id="templateBatchBtn">批量分组</button>
+          </div>
+          <div class="template-batch-bar" id="templateBatchBar" hidden>
+            <span class="template-batch-count" id="templateBatchCount">已选 0 个模板</span>
+            <select id="templateBatchGroupSelect" aria-label="选择要加入的分组"></select>
+            <button type="button" class="mini-btn template-batch-apply" id="templateBatchApplyBtn" disabled>加入分组</button>
+            <button type="button" class="mini-btn" id="templateBatchCancelBtn">取消</button>
+          </div>
+          <div class="template-group-filters" id="templateGroupFilters" hidden>
+            <label class="template-group-select-label">分组
+              <select id="templateGroupFilterSelect" aria-label="按分组筛选模板"></select>
+            </label>
           </div>
           <div class="template-grid" id="templateGrid"></div>
           <div class="template-empty" id="templateEmpty" hidden>
@@ -586,6 +659,29 @@
       <footer class="modal-foot template-modal-foot">
         <p>模板保存在本机浏览器，可固定到左侧图形栏；工程文件不会包含模板库。</p>
         <button type="button" class="btn btn-soft" id="templateDoneBtn">完成</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="modal-backdrop template-groups-backdrop" id="templateGroupsModal" hidden>
+    <div class="modal template-groups-modal" role="dialog" aria-modal="true" aria-labelledby="templateGroupsTitle">
+      <header class="modal-head">
+        <div>
+          <span class="modal-kicker">GROUPS</span>
+          <h2 id="templateGroupsTitle">管理分组</h2>
+        </div>
+        <button type="button" class="icon-btn" id="templateGroupsCloseBtn" aria-label="关闭管理分组">
+          <svg class="icon"><use href="#i-close"></use></svg>
+        </button>
+      </header>
+      <div class="template-groups-toolbar">
+        <button type="button" class="btn btn-soft" id="templateGroupsNewRootBtn"><svg class="icon"><use href="#i-plus"></use></svg>新建根分组</button>
+        <span>删除分组时，其中的模板和子分组会移到上一级。</span>
+      </div>
+      <div class="template-groups-tree" id="templateGroupsTree"></div>
+      <footer class="modal-foot">
+        <p>分组层级保存在本机浏览器，不写入工程文件。</p>
+        <button type="button" class="btn btn-soft" id="templateGroupsDoneBtn">完成</button>
       </footer>
     </div>
   </div>
