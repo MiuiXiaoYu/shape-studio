@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.17.0';
+  const APP_VERSION = '2.18.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -1274,6 +1274,12 @@
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  function viewportCenterWorld() {
+    const width = els.canvasSurface.clientWidth;
+    const height = els.canvasSurface.clientHeight;
+    return screenToWorld({ x: width / 2, y: height / 2 });
+  }
+
   function fitView(options = {}) {
     if (!doc || !els.canvasShell) return;
     const bounds = els.canvasShell.getBoundingClientRect();
@@ -2163,7 +2169,7 @@
       toast('请先选择要复制的图层', 'default', 1800);
       return;
     }
-    clipboard2D = { nodes: nodes.map(deepClone), pastes: 0 };
+    clipboard2D = { nodes: nodes.map(deepClone) };
     toast(`已复制 ${nodes.length} 个图层`, 'success', 1600);
   }
 
@@ -2173,8 +2179,6 @@
       toast('剪贴板为空', 'default', 1600);
       return;
     }
-    const offset = 24 * (clipboard2D.pastes + 1);
-    clipboard2D.pastes += 1;
     runChange(() => {
       const reserved = getAllNames();
       const clones = [];
@@ -2184,10 +2188,16 @@
         clone.name = uniqueCopyName(node.name, reserved);
         reserved.add(clone.name);
         clone.matrix = [...clone.matrix];
-        clone.matrix[4] += offset;
-        clone.matrix[5] += offset;
         doc.nodes.push(clone);
         clones.push(clone);
+      }
+      const bounds = selectionWorldBounds(clones);
+      const center = viewportCenterWorld();
+      const dx = center.x - (bounds.minX + bounds.maxX) / 2;
+      const dy = center.y - (bounds.minY + bounds.maxY) / 2;
+      for (const clone of clones) {
+        clone.matrix[4] += dx;
+        clone.matrix[5] += dy;
       }
       selection = clones.map((clone) => clone.id);
       activeTool = 'select';
@@ -4654,7 +4664,21 @@
       toast('请先选择要复制的 3D 对象', 'default', 1800);
       return;
     }
-    clipboard3D = { nodes: nodes.map(deepClone), pastes: 0 };
+    let center = null;
+    const objects = nodes.map((node) => threeObjectMap.get(node.id)).filter(Boolean);
+    if (objects.length) {
+      const box = get3DBoxForObjects(objects);
+      if (box) {
+        const point = box.getCenter(new THREE.Vector3());
+        center = { x: point.x, z: point.z };
+      }
+    }
+    if (!center) {
+      const x = nodes.reduce((total, node) => total + node.position.x, 0) / nodes.length;
+      const z = nodes.reduce((total, node) => total + node.position.z, 0) / nodes.length;
+      center = { x, z };
+    }
+    clipboard3D = { nodes: nodes.map(deepClone), center };
     toast(`已复制 ${nodes.length} 个 3D 对象`, 'success', 1600);
   }
 
@@ -4663,8 +4687,12 @@
       toast('3D 剪贴板为空', 'default', 1600);
       return;
     }
-    const offset = 0.8 * (clipboard3D.pastes + 1);
-    clipboard3D.pastes += 1;
+    const target = threeOrbit && threeOrbit.target
+      ? { x: threeOrbit.target.x, z: threeOrbit.target.z }
+      : { x: 0, z: 0 };
+    const source = clipboard3D.center || { x: 0, z: 0 };
+    const dx = target.x - source.x;
+    const dz = target.z - source.z;
     runChange(() => {
       const names = new Set(collect3DNodes(doc.scene3d.nodes).map((node) => node.name));
       const clones = [];
@@ -4673,8 +4701,8 @@
         reassign3DIds(clone);
         clone.name = unique3DCopyName(node.name, names);
         names.add(clone.name);
-        clone.position.x += offset;
-        clone.position.z += offset;
+        clone.position.x += dx;
+        clone.position.z += dz;
         doc.scene3d.nodes.push(clone);
         clones.push(clone);
       }
