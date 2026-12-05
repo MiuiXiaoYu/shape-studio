@@ -1162,11 +1162,13 @@ kbd {
 }
 
 .canvas-surface.is-cropping .handles-layer,
-.canvas-surface.is-border-cropping .handles-layer {
+.canvas-surface.is-border-cropping .handles-layer,
+.canvas-surface.is-shape-tool .handles-layer {
   display: none;
 }
 
-.canvas-surface.is-border-cropping .overlay-svg {
+.canvas-surface.is-border-cropping .overlay-svg,
+.canvas-surface.is-shape-tool .overlay-svg {
   visibility: hidden;
 }
 

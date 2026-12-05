@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.15.0';
+  const APP_VERSION = '2.16.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -1575,6 +1575,7 @@
       els.cropMenuBtn.classList.toggle('is-active', activeTool === 'crop' || activeTool === 'crop-shape' || activeTool === 'crop-shape-inverse');
     }
     els.canvasSurface.classList.toggle('is-drawing', activeTool !== 'select');
+    els.canvasSurface.classList.toggle('is-shape-tool', SHAPE_TYPES.includes(activeTool));
     els.canvasSurface.classList.toggle('is-cropping', activeTool === 'crop' || activeTool === 'crop-shape' || activeTool === 'crop-shape-inverse');
     els.canvasSurface.dataset.tool = activeTool;
   }
@@ -6277,8 +6278,7 @@
       node.h = size.height;
       node.matrix = translation(drawState.startWorld.x, drawState.startWorld.y);
     }
-    activeTool = 'select';
-    updateToolUI();
+    // Keep the active drawing tool so the user can create shapes continuously.
   }
 
   function finishMarquee(drawState) {
@@ -6448,17 +6448,17 @@
       return;
     }
 
+    if (activeTool !== 'select') {
+      event.preventDefault();
+      startDraw(event);
+      return;
+    }
+
     const handleElement = event.target.closest('[data-handle]');
     if (handleElement) {
       event.preventDefault();
       if (handleElement.dataset.handle === 'rotate') startRotate(event);
       else startResize(event, handleElement.dataset.handle);
-      return;
-    }
-
-    if (activeTool !== 'select') {
-      event.preventDefault();
-      startDraw(event);
       return;
     }
 
@@ -6593,6 +6593,10 @@
         activeTool = 'select';
         updateToolUI();
         updateSelectionOverlay();
+        return;
+      }
+      if (SHAPE_TYPES.includes(activeTool)) {
+        setTool('select');
         return;
       }
       if (selection.length) {
