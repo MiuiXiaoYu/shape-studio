@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.16.0';
+  const APP_VERSION = '2.17.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -374,6 +374,8 @@
   let future = [];
   let drag = null;
   let borderCrop = null;
+  let clipboard2D = null;
+  let clipboard3D = null;
   let spaceDown = false;
   let aspectLocked = false;
   let colorCursor = 0;
@@ -1996,7 +1998,7 @@
       render3DLayers();
       return;
     }
-    els.layersFoot.textContent = '拖动图层可调整前后顺序';
+    els.layersFoot.textContent = '拖动图层调整顺序 · 双击名称重命名';
     els.layerCount.textContent = String(doc.nodes.length);
     if (!doc.nodes.length) {
       els.layersList.innerHTML = `
@@ -2144,8 +2146,7 @@
     toast(`已复制 ${nodes.length} 个对象`, 'success', 1800);
   }
 
-  function uniqueCopyName(base) {
-    const names = getAllNames();
+  function uniqueCopyName(base, names = getAllNames()) {
     let candidate = `${base} 副本`;
     let index = 2;
     while (names.has(candidate)) {
@@ -2153,6 +2154,45 @@
       index += 1;
     }
     return candidate;
+  }
+
+  function copySelection2D() {
+    if (mode !== '2d') return;
+    const nodes = selectedNodes();
+    if (!nodes.length) {
+      toast('请先选择要复制的图层', 'default', 1800);
+      return;
+    }
+    clipboard2D = { nodes: nodes.map(deepClone), pastes: 0 };
+    toast(`已复制 ${nodes.length} 个图层`, 'success', 1600);
+  }
+
+  function pasteClipboard2D() {
+    if (mode !== '2d') return;
+    if (!clipboard2D || !clipboard2D.nodes.length) {
+      toast('剪贴板为空', 'default', 1600);
+      return;
+    }
+    const offset = 24 * (clipboard2D.pastes + 1);
+    clipboard2D.pastes += 1;
+    runChange(() => {
+      const reserved = getAllNames();
+      const clones = [];
+      for (const node of clipboard2D.nodes) {
+        const clone = deepClone(node);
+        reassignIds(clone);
+        clone.name = uniqueCopyName(node.name, reserved);
+        reserved.add(clone.name);
+        clone.matrix = [...clone.matrix];
+        clone.matrix[4] += offset;
+        clone.matrix[5] += offset;
+        doc.nodes.push(clone);
+        clones.push(clone);
+      }
+      selection = clones.map((clone) => clone.id);
+      activeTool = 'select';
+    });
+    toast(`已粘贴 ${clipboard2D.nodes.length} 个图层`, 'success', 1800);
   }
 
   function reassignIds(node) {
@@ -4598,8 +4638,7 @@
     });
   }
 
-  function unique3DCopyName(base) {
-    const names = new Set(collect3DNodes(doc.scene3d.nodes).map((node) => node.name));
+  function unique3DCopyName(base, names = new Set(collect3DNodes(doc.scene3d.nodes).map((node) => node.name))) {
     let candidate = `${base} 副本`;
     let index = 2;
     while (names.has(candidate)) {
@@ -4607,6 +4646,41 @@
       index += 1;
     }
     return candidate;
+  }
+
+  function copySelection3D() {
+    const nodes = selected3DNodes();
+    if (!nodes.length) {
+      toast('请先选择要复制的 3D 对象', 'default', 1800);
+      return;
+    }
+    clipboard3D = { nodes: nodes.map(deepClone), pastes: 0 };
+    toast(`已复制 ${nodes.length} 个 3D 对象`, 'success', 1600);
+  }
+
+  function pasteClipboard3D() {
+    if (!clipboard3D || !clipboard3D.nodes.length) {
+      toast('3D 剪贴板为空', 'default', 1600);
+      return;
+    }
+    const offset = 0.8 * (clipboard3D.pastes + 1);
+    clipboard3D.pastes += 1;
+    runChange(() => {
+      const names = new Set(collect3DNodes(doc.scene3d.nodes).map((node) => node.name));
+      const clones = [];
+      for (const node of clipboard3D.nodes) {
+        const clone = deepClone(node);
+        reassign3DIds(clone);
+        clone.name = unique3DCopyName(node.name, names);
+        names.add(clone.name);
+        clone.position.x += offset;
+        clone.position.z += offset;
+        doc.scene3d.nodes.push(clone);
+        clones.push(clone);
+      }
+      selection3d = clones.map((clone) => clone.id);
+    });
+    toast(`已粘贴 ${clipboard3D.nodes.length} 个 3D 对象`, 'success', 1800);
   }
 
   function duplicate3DSelection() {
@@ -5118,7 +5192,7 @@
 
   function render3DLayers() {
     if (!doc) return;
-    els.layersFoot.textContent = '选择对象以编辑材质与变换';
+    els.layersFoot.textContent = '选择对象编辑 · 双击名称重命名';
     els.layerCount.textContent = String(doc.scene3d.nodes.length);
     if (!doc.scene3d.nodes.length) {
       els.layersList.innerHTML = `
@@ -5146,6 +5220,11 @@
         if (action.dataset['3dLayerAction'] === 'visible') node.visible = node.visible === false;
         if (action.dataset['3dLayerAction'] === 'locked') node.locked = !node.locked;
       });
+      return;
+    }
+    if (event.detail === 2) {
+      event.preventDefault();
+      startLayerRename(id);
       return;
     }
     if (event.ctrlKey || event.metaKey) {
@@ -5319,6 +5398,12 @@
     const lower = key.toLowerCase();
     const modifier = event.ctrlKey || event.metaKey;
 
+    if (key === 'F2' && selection3d.length === 1) {
+      event.preventDefault();
+      startLayerRename(selection3d[0]);
+      return;
+    }
+
     if (key === 'Escape') {
       if (!els.contextMenu.hidden || !els.exportMenu.hidden) {
         closeMenus();
@@ -5363,6 +5448,16 @@
       if (lower === 'y') {
         event.preventDefault();
         redo();
+        return;
+      }
+      if (lower === 'c') {
+        event.preventDefault();
+        copySelection3D();
+        return;
+      }
+      if (lower === 'v') {
+        event.preventDefault();
+        pasteClipboard3D();
         return;
       }
       if (lower === 'd') {
@@ -5561,6 +5656,7 @@
       items.push(
         { action: 'duplicate', label: '复制所选', icon: 'i-copy', shortcut: 'Ctrl D' },
         { action: 'crop-border', label: '裁剪', icon: 'i-crop' },
+        ...(nodes.length === 1 ? [{ action: 'rename-layer', label: '重命名', icon: 'i-rename', shortcut: 'F2' }] : []),
         { action: 'group', label: '组合', icon: 'i-group', shortcut: 'Ctrl G', disabled: nodes.length < 2 },
         { action: 'ungroup', label: '取消组合', icon: 'i-ungroup', shortcut: 'Ctrl ⇧ G', disabled: !hasGroup },
         { sep: true },
@@ -6635,6 +6731,16 @@
         redo();
         return;
       }
+      if (lower === 'c') {
+        event.preventDefault();
+        copySelection2D();
+        return;
+      }
+      if (lower === 'v') {
+        event.preventDefault();
+        pasteClipboard2D();
+        return;
+      }
       if (lower === 'd') {
         event.preventDefault();
         duplicateSelection();
@@ -6685,6 +6791,11 @@
       return;
     }
 
+    if (key === 'F2' && selection.length === 1) {
+      event.preventDefault();
+      startLayerRename(selection[0]);
+      return;
+    }
     if (lower === 'v') { setTool('select'); return; }
     if (lower === 'r') { setTool('rect'); return; }
     if (lower === 'o') { setTool('ellipse'); return; }
@@ -7060,7 +7171,71 @@
     }
   }
 
+  function startLayerRename(id) {
+    const is3D = mode === '3d';
+    const node = is3D ? findTop3DNode(id) : findTopNode(id);
+    if (!node) return;
+    const rowSelector = is3D ? '[data-3d-layer-id]' : '[data-layer-id]';
+    const row = [...els.layersList.querySelectorAll(rowSelector)]
+      .find((entry) => (is3D ? entry.dataset['3dLayerId'] : entry.dataset.layerId) === id);
+    if (!row) return;
+    const existingInput = row.querySelector('.layer-name-input');
+    if (existingInput) {
+      existingInput.focus();
+      existingInput.select();
+      return;
+    }
+    const nameElement = row.querySelector('.layer-name');
+    if (!nameElement) return;
+    const input = document.createElement('input');
+    input.className = 'layer-name-input';
+    input.type = 'text';
+    input.maxLength = 80;
+    input.value = node.name;
+    input.setAttribute('aria-label', '图层名称');
+    nameElement.replaceWith(input);
+    row.draggable = false;
+    let finished = false;
+    const finish = (save) => {
+      if (finished) return;
+      finished = true;
+      const value = input.value.trim().slice(0, 80);
+      if (save && value && value !== node.name) {
+        runChange(() => { node.name = value; });
+      } else {
+        renderLayers();
+      }
+    };
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finish(true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('pointerdown', (event) => event.stopPropagation());
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.focus();
+    input.select();
+  }
+
+  function onLayersDoubleClick(event) {
+    if (event.target.closest('[data-layer-action], [data-3d-layer-action]')) return;
+    if (event.target.closest('.layer-name-input')) return;
+    const row = event.target.closest('[data-layer-id], [data-3d-layer-id]');
+    if (!row) return;
+    const id = row.dataset.layerId || row.dataset['3dLayerId'];
+    if (!id) return;
+    event.preventDefault();
+    startLayerRename(id);
+  }
+
   function onLayersClick(event) {
+    if (event.target.closest('.layer-name-input')) return;
     if (mode === '3d') {
       on3DLayersClick(event);
       return;
@@ -7082,6 +7257,11 @@
         // Keep the layer selected; handles disappear while locked.
         renderAll();
       }
+      return;
+    }
+    if (event.detail === 2) {
+      event.preventDefault();
+      startLayerRename(id);
       return;
     }
     if (event.shiftKey || event.ctrlKey || event.metaKey) {
@@ -7178,6 +7358,9 @@
     switch (action) {
       case 'duplicate': duplicateSelection(); break;
       case 'crop-border': startBorderCrop(); break;
+      case 'rename-layer':
+        if (selection.length === 1) startLayerRename(selection[0]);
+        break;
       case 'group': groupSelection(); break;
       case 'ungroup': ungroupSelection(); break;
       case 'order-front': orderSelection('front'); break;
@@ -9706,6 +9889,7 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     });
 
     els.layersList.addEventListener('click', onLayersClick);
+    els.layersList.addEventListener('dblclick', onLayersDoubleClick);
     els.layersList.addEventListener('dragstart', onLayerDragStart);
     els.layersList.addEventListener('dragover', onLayerDragOver);
     els.layersList.addEventListener('drop', onLayerDrop);
