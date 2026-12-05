@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.13.0';
+  const APP_VERSION = '2.14.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -550,7 +550,8 @@
     if (!node) return null;
     return {
       node,
-      matrix: normalizeMatrix(raw.matrix)
+      matrix: normalizeMatrix(raw.matrix),
+      inverted: raw.inverted === true
     };
   }
 
@@ -614,7 +615,7 @@
   function applyLocalClips(node, bounds) {
     let result = bounds;
     const shapeClip = node.shapeClip;
-    if (shapeClip && shapeClip.node) {
+    if (shapeClip && shapeClip.node && !shapeClip.inverted) {
       const maskBounds = localBounds(shapeClip.node);
       const corners = [
         { x: maskBounds.minX, y: maskBounds.minY },
@@ -992,22 +993,37 @@
     return `shape-clip-${node.id}`;
   }
 
-  function shapeClipGeometryMarkup(node, matrix) {
+  function nodeShapeMaskId(node) {
+    return `shape-mask-${node.id}`;
+  }
+
+  function shapeClipGeometryMarkup(node, matrix, maskPaint = false) {
     if (!node || node.visible === false) return '';
     if (node.type === 'group') {
       return (node.children || []).map((child) => shapeClipGeometryMarkup(
         child,
-        multiply(matrix, child.matrix)
+        multiply(matrix, child.matrix),
+        maskPaint
       )).join('');
     }
-    const markup = shapeMarkup(node);
+    let markup = shapeMarkup(node);
     if (!markup) return '';
+    if (maskPaint) {
+      markup = markup
+        .replace(/fill="[^"]*"/, 'fill="#000"')
+        .replace(/stroke="[^"]*"/, 'stroke="none"');
+    }
     return markup.replace(/\/>$/, ` transform="matrix(${matrixAttribute(matrix)})"/>`);
   }
 
   function shapeClipDefMarkup(node) {
     const shapeClip = node.shapeClip;
     if (!shapeClip || !shapeClip.node) return '';
+    if (shapeClip.inverted) {
+      const geometry = shapeClipGeometryMarkup(shapeClip.node, shapeClip.matrix, true);
+      if (!geometry) return '';
+      return `<mask id="${escapeAttr(nodeShapeMaskId(node))}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/>${geometry}</mask>`;
+    }
     const geometry = shapeClipGeometryMarkup(shapeClip.node, shapeClip.matrix);
     if (!geometry) return '';
     return `<clipPath id="${escapeAttr(nodeShapeClipId(node))}" clipPathUnits="userSpaceOnUse">${geometry}</clipPath>`;
@@ -1044,7 +1060,9 @@
       ? (node.children || []).map((child) => renderNodeMarkup(child, false, forExport)).join('')
       : shapeMarkup(node);
     if (node.shapeClip && node.shapeClip.node) {
-      content = `<g clip-path="url(#${escapeAttr(nodeShapeClipId(node))})">${content}</g>`;
+      content = node.shapeClip.inverted
+        ? `<g mask="url(#${escapeAttr(nodeShapeMaskId(node))})">${content}</g>`
+        : `<g clip-path="url(#${escapeAttr(nodeShapeClipId(node))})">${content}</g>`;
     }
     for (let index = clips.length - 1; index >= 0; index -= 1) {
       const points = clips[index];
@@ -1528,10 +1546,10 @@
       button.classList.toggle('is-active', button.dataset.tool === activeTool);
     }
     if (els.cropMenuBtn) {
-      els.cropMenuBtn.classList.toggle('is-active', activeTool === 'crop' || activeTool === 'crop-shape');
+      els.cropMenuBtn.classList.toggle('is-active', activeTool === 'crop' || activeTool === 'crop-shape' || activeTool === 'crop-shape-inverse');
     }
     els.canvasSurface.classList.toggle('is-drawing', activeTool !== 'select');
-    els.canvasSurface.classList.toggle('is-cropping', activeTool === 'crop' || activeTool === 'crop-shape');
+    els.canvasSurface.classList.toggle('is-cropping', activeTool === 'crop' || activeTool === 'crop-shape' || activeTool === 'crop-shape-inverse');
     els.canvasSurface.dataset.tool = activeTool;
   }
 
@@ -2001,12 +2019,12 @@
    * ------------------------------------------------------------------ */
 
   function setTool(tool, options = {}) {
-    if (!['select', 'crop', 'crop-shape', ...SHAPE_TYPES].includes(tool)) return;
+    if (!['select', 'crop', 'crop-shape', 'crop-shape-inverse', ...SHAPE_TYPES].includes(tool)) return;
     flushPendingNudge();
     if (borderCrop) cancelBorderCrop();
     if (drag) return;
     closeMenus();
-    if (tool === 'crop' || tool === 'crop-shape') {
+    if (tool === 'crop' || tool === 'crop-shape' || tool === 'crop-shape-inverse') {
       const croppable = selectedNodes().some((node) => node.visible !== false && !node.locked);
       if (!croppable) {
         toast('请先选择要裁剪的图形', 'default', 2000);
@@ -2015,11 +2033,13 @@
     }
     const wasDrawingTool = activeTool !== 'select';
     activeTool = tool;
-    if (tool !== 'select' && tool !== 'crop' && tool !== 'crop-shape' && selection.length && !options.keepSelection) {
+    if (tool !== 'select' && tool !== 'crop' && tool !== 'crop-shape' && tool !== 'crop-shape-inverse' && selection.length && !options.keepSelection) {
       selection = [];
     }
     if (tool === 'crop-shape') {
       toast('请点击一个图形作为保留范围', 'default', 2200);
+    } else if (tool === 'crop-shape-inverse') {
+      toast('请点击一个图形作为要裁去的范围', 'default', 2200);
     }
     if (tool === 'select' && wasDrawingTool) {
       // Selecting the selection tool should not discard the current selection.
@@ -5715,7 +5735,7 @@
     return true;
   }
 
-  function applyCropByShapeAt(event) {
+  function applyCropByShapeAt(event, inverted = false) {
     const targets = selectedNodes().filter((node) => node.visible !== false && !node.locked);
     if (!targets.length) {
       toast('请先选择要裁剪的图形', 'default', 2000);
@@ -5724,17 +5744,17 @@
     }
     const element = event.target.closest('[data-node-id]');
     if (!element) {
-      toast('请点击一个图形作为保留范围', 'default', 2000);
+      toast(inverted ? '请点击一个图形作为要裁去的范围' : '请点击一个图形作为保留范围', 'default', 2000);
       return;
     }
     const mask = findTopNode(element.dataset.nodeId);
     if (!mask) return;
     if (mask.locked) {
-      toast('作为保留范围的图形已锁定，请先解锁', 'default', 2200);
+      toast('作为裁剪范围的图形已锁定，请先解锁', 'default', 2200);
       return;
     }
     if (targets.some((node) => node.id === mask.id)) {
-      toast('请点击另一个图形作为保留范围', 'default', 2200);
+      toast('请点击另一个图形作为裁剪范围', 'default', 2200);
       return;
     }
     const before = captureDocument();
@@ -5742,7 +5762,8 @@
     for (const target of targets) {
       target.shapeClip = {
         node: deepClone(mask),
-        matrix: multiply(invertMatrix(target.matrix), mask.matrix)
+        matrix: multiply(invertMatrix(target.matrix), mask.matrix),
+        inverted
       };
     }
     doc.nodes = doc.nodes.filter((node) => node.id !== mask.id);
@@ -5752,7 +5773,7 @@
     commitGesture(before, beforeSelection);
     renderAll();
     scheduleSave();
-    toast(`已按图形裁剪 ${targets.length} 个图形`, 'success', 2200);
+    toast(`已${inverted ? '反向' : '按图形'}裁剪 ${targets.length} 个图形`, 'success', 2200);
   }
 
   function renderBorderCropFrame() {
@@ -6387,9 +6408,9 @@
       return;
     }
 
-    if (activeTool === 'crop-shape') {
+    if (activeTool === 'crop-shape' || activeTool === 'crop-shape-inverse') {
       event.preventDefault();
-      applyCropByShapeAt(event);
+      applyCropByShapeAt(event, activeTool === 'crop-shape-inverse');
       return;
     }
 
@@ -6540,7 +6561,7 @@
         return;
       }
       if (cancelActiveGesture()) return;
-      if (activeTool === 'crop' || activeTool === 'crop-shape') {
+      if (activeTool === 'crop' || activeTool === 'crop-shape' || activeTool === 'crop-shape-inverse') {
         activeTool = 'select';
         updateToolUI();
         updateSelectionOverlay();
