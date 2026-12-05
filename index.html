@@ -279,11 +279,9 @@
             <button class="tool-btn" type="button" data-tool="polygon" title="多边形 (P)">
               <svg class="icon"><use href="#i-polygon"></use></svg><span>多边形</span><kbd>P</kbd>
             </button>
-            <button class="tool-btn" type="button" data-tool="crop" title="裁剪所选图形 (C)">
-              <svg class="icon"><use href="#i-crop"></use></svg><span>裁剪</span><kbd>C</kbd>
-            </button>
-            <button class="tool-btn" type="button" data-tool="crop-shape" title="按图形裁剪：先选择要裁剪的图形，再点击作为保留范围的图形">
-              <svg class="icon"><use href="#i-crop"></use></svg><span>图形裁剪</span>
+            <button class="tool-btn" type="button" id="cropMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="cropMenu" title="裁剪方式 (C 矩形裁剪)">
+              <svg class="icon"><use href="#i-crop"></use></svg><span>裁剪</span>
+              <svg class="icon tool-caret"><use href="#i-chevron-down"></use></svg>
             </button>
             <div class="tool-sep"></div>
             <div class="custom-rail-group" id="customRail2d" data-custom-rail="2d">
@@ -348,6 +346,23 @@
           </svg>
           <div class="handles-layer" id="handlesLayer"></div>
           <div class="crop-marquee" id="cropMarquee" hidden></div>
+          <div class="border-crop-overlay" id="borderCropOverlay" hidden>
+            <div class="border-crop-frame" id="borderCropFrame">
+              <span class="border-crop-handle" data-border-crop-handle="nw"></span>
+              <span class="border-crop-handle" data-border-crop-handle="n"></span>
+              <span class="border-crop-handle" data-border-crop-handle="ne"></span>
+              <span class="border-crop-handle" data-border-crop-handle="e"></span>
+              <span class="border-crop-handle" data-border-crop-handle="se"></span>
+              <span class="border-crop-handle" data-border-crop-handle="s"></span>
+              <span class="border-crop-handle" data-border-crop-handle="sw"></span>
+              <span class="border-crop-handle" data-border-crop-handle="w"></span>
+            </div>
+            <div class="border-crop-bar">
+              <span>拖动边框向内裁剪</span>
+              <button type="button" class="mini-btn" id="borderCropApplyBtn">应用裁剪</button>
+              <button type="button" class="mini-btn" id="borderCropCancelBtn">取消</button>
+            </div>
+          </div>
           <div class="artboard-badge" id="artboardBadge"><span class="badge-page">01</span><span>画板</span><span class="badge-divider"></span><span id="artboardBadgeSize">1200 × 800</span></div>
 
           <div class="three-viewport" id="threeViewport" hidden>
@@ -522,6 +537,17 @@
     <div class="custom-popover-foot" id="customPopoverFoot"></div>
   </div>
 
+  <div class="dropdown crop-menu" id="cropMenu" role="menu" hidden>
+    <div class="crop-menu-title">裁剪方式</div>
+    <button type="button" class="menu-item" data-crop-mode="crop" role="menuitem">
+      <span class="menu-icon"><svg class="icon"><use href="#i-crop"></use></svg></span>
+      <span class="menu-copy"><strong>矩形裁剪</strong><small>在画布上拖出要保留的矩形区域</small></span>
+    </button>
+    <button type="button" class="menu-item" data-crop-mode="crop-shape" role="menuitem">
+      <span class="menu-icon"><svg class="icon"><use href="#i-crop"></use></svg></span>
+      <span class="menu-copy"><strong>按图形裁剪</strong><small>选择另一个图形作为保留范围</small></span>
+    </button>
+  </div>
   <div class="context-menu" id="contextMenu" role="menu" hidden></div>
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
   <div class="drop-overlay" id="dropOverlay" hidden><div class="drop-card"><svg class="icon"><use href="#i-upload"></use></svg><strong>松开以导入作品</strong><span>支持 ShapeCraft 工程、JSON 与 SVG</span></div></div>

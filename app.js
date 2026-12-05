@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.12.0';
+  const APP_VERSION = '2.13.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -241,6 +241,10 @@
     overlayGroup: $('#overlayGroup'),
     handlesLayer: $('#handlesLayer'),
     cropMarquee: $('#cropMarquee'),
+    borderCropOverlay: $('#borderCropOverlay'),
+    borderCropFrame: $('#borderCropFrame'),
+    borderCropApplyBtn: $('#borderCropApplyBtn'),
+    borderCropCancelBtn: $('#borderCropCancelBtn'),
     artboardBadge: $('#artboardBadge'),
     artboardBadgeSize: $('#artboardBadgeSize'),
     emptyState: $('#emptyState'),
@@ -254,6 +258,8 @@
     layerCount: $('#layerCount'),
     cleanEmptyBtn: $('#cleanEmptyBtn'),
     contextMenu: $('#contextMenu'),
+    cropMenuBtn: $('#cropMenuBtn'),
+    cropMenu: $('#cropMenu'),
     toastStack: $('#toastStack'),
     dropOverlay: $('#dropOverlay'),
     shortcutsModal: $('#shortcutsModal'),
@@ -367,6 +373,7 @@
   let past = [];
   let future = [];
   let drag = null;
+  let borderCrop = null;
   let spaceDown = false;
   let aspectLocked = false;
   let colorCursor = 0;
@@ -1250,6 +1257,7 @@
     const zoomStat = els.inspectorScroll.querySelector('[data-zoom-stat]');
     if (zoomStat) zoomStat.textContent = `${Math.round(zoom * 100)}%`;
     updateSelectionOverlay();
+    if (borderCrop) renderBorderCropFrame();
   }
 
   function zoomAround(newZoom, clientX, clientY) {
@@ -1519,6 +1527,9 @@
     for (const button of els.toolButtons) {
       button.classList.toggle('is-active', button.dataset.tool === activeTool);
     }
+    if (els.cropMenuBtn) {
+      els.cropMenuBtn.classList.toggle('is-active', activeTool === 'crop' || activeTool === 'crop-shape');
+    }
     els.canvasSurface.classList.toggle('is-drawing', activeTool !== 'select');
     els.canvasSurface.classList.toggle('is-cropping', activeTool === 'crop' || activeTool === 'crop-shape');
     els.canvasSurface.dataset.tool = activeTool;
@@ -1769,6 +1780,7 @@
           <button type="button" class="action-btn" data-action="fit-selection"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
           <button type="button" class="action-btn${node.type === 'group' ? ' is-accent' : ''}" data-action="${node.type === 'group' ? 'ungroup' : 'center-canvas'}"><svg class="icon"><use href="#${actionIcon}"></use></svg>${actionLabel}</button>
           <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
+          <button type="button" class="action-btn" data-action="crop-border" title="拖动外边框向内，保留框内部分"><svg class="icon"><use href="#i-crop"></use></svg>裁剪</button>
           ${(Array.isArray(node.clips) && node.clips.length) || node.shapeClip ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除</button>
         </div>
@@ -1812,6 +1824,7 @@
           <button type="button" class="action-btn" data-action="fit-selection"><svg class="icon"><use href="#i-fit"></use></svg>聚焦所选</button>
           <button type="button" class="action-btn" data-action="save-template"><svg class="icon"><use href="#i-template"></use></svg>存为模板</button>
           <button type="button" class="action-btn" data-action="merge-template" title="将所选图形组合为一个整体并保存到自定义模板"><svg class="icon"><use href="#i-template"></use></svg>合并为整体</button>
+          <button type="button" class="action-btn" data-action="crop-border" title="拖动外边框向内，保留框内部分"><svg class="icon"><use href="#i-crop"></use></svg>裁剪</button>
           ${nodes.some((item) => (Array.isArray(item.clips) && item.clips.length) || item.shapeClip) ? `<button type="button" class="action-btn" data-action="clear-clip"><svg class="icon"><use href="#i-crop"></use></svg>取消裁剪</button>` : ''}
           <button type="button" class="action-btn is-danger" data-action="delete"><svg class="icon"><use href="#i-trash"></use></svg>删除所选</button>
         </div>
@@ -1990,6 +2003,7 @@
   function setTool(tool, options = {}) {
     if (!['select', 'crop', 'crop-shape', ...SHAPE_TYPES].includes(tool)) return;
     flushPendingNudge();
+    if (borderCrop) cancelBorderCrop();
     if (drag) return;
     closeMenus();
     if (tool === 'crop' || tool === 'crop-shape') {
@@ -2466,6 +2480,7 @@
     }
     if (threeTransform && threeTransform.dragging) return;
     if (drag) cancelActiveGesture();
+    if (borderCrop) cancelBorderCrop();
     flushPendingNudge();
     closeMenus();
     hideCustomPopover();
@@ -5389,8 +5404,32 @@
     els.contextMenu.innerHTML = '';
   }
 
+  function setCropMenu(open) {
+    if (!els.cropMenu || !els.cropMenuBtn) return;
+    const next = open === undefined ? els.cropMenu.hidden : open;
+    if (next) {
+      setExportMenu(false);
+      closeContextMenu();
+      els.cropMenu.hidden = false;
+      for (const item of els.cropMenu.querySelectorAll('[data-crop-mode]')) {
+        item.classList.toggle('is-active', item.dataset.cropMode === activeTool);
+      }
+      const buttonRect = els.cropMenuBtn.getBoundingClientRect();
+      const menuRect = els.cropMenu.getBoundingClientRect();
+      const left = Math.min(buttonRect.right + 10, window.innerWidth - menuRect.width - 10);
+      const top = Math.min(buttonRect.top, window.innerHeight - menuRect.height - 10);
+      els.cropMenu.style.left = `${Math.max(8, left)}px`;
+      els.cropMenu.style.top = `${Math.max(8, top)}px`;
+      els.cropMenuBtn.setAttribute('aria-expanded', 'true');
+    } else {
+      els.cropMenu.hidden = true;
+      els.cropMenuBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
   function closeMenus() {
     setExportMenu(false);
+    setCropMenu(false);
     closeContextMenu();
   }
 
@@ -5474,6 +5513,7 @@
       const hasGroup = nodes.some((item) => item.type === 'group');
       items.push(
         { action: 'duplicate', label: '复制所选', icon: 'i-copy', shortcut: 'Ctrl D' },
+        { action: 'crop-border', label: '裁剪', icon: 'i-crop' },
         { action: 'group', label: '组合', icon: 'i-group', shortcut: 'Ctrl G', disabled: nodes.length < 2 },
         { action: 'ungroup', label: '取消组合', icon: 'i-ungroup', shortcut: 'Ctrl ⇧ G', disabled: !hasGroup },
         { sep: true },
@@ -5713,6 +5753,124 @@
     renderAll();
     scheduleSave();
     toast(`已按图形裁剪 ${targets.length} 个图形`, 'success', 2200);
+  }
+
+  function renderBorderCropFrame() {
+    if (!borderCrop || !els.borderCropFrame) return;
+    const topLeft = worldToScreen({ x: borderCrop.bounds.minX, y: borderCrop.bounds.minY });
+    const bottomRight = worldToScreen({ x: borderCrop.bounds.maxX, y: borderCrop.bounds.maxY });
+    els.borderCropFrame.style.left = `${topLeft.x}px`;
+    els.borderCropFrame.style.top = `${topLeft.y}px`;
+    els.borderCropFrame.style.width = `${Math.max(0, bottomRight.x - topLeft.x)}px`;
+    els.borderCropFrame.style.height = `${Math.max(0, bottomRight.y - topLeft.y)}px`;
+  }
+
+  function closeBorderCropOverlay() {
+    if (els.borderCropOverlay) els.borderCropOverlay.hidden = true;
+    els.canvasSurface.classList.remove('is-border-cropping');
+  }
+
+  function startBorderCrop() {
+    const nodes = selectedNodes().filter((node) => node.visible !== false && !node.locked);
+    if (!nodes.length) {
+      toast('请先选择要裁剪的图形', 'default', 2000);
+      return;
+    }
+    if (borderCrop) cancelBorderCrop();
+    const bounds = selectionWorldBounds(nodes);
+    if (bounds.width < 1 || bounds.height < 1) {
+      toast('当前选区太小，无法裁剪', 'default', 2000);
+      return;
+    }
+    borderCrop = {
+      initial: { ...bounds },
+      bounds: { ...bounds },
+      before: captureDocument(),
+      beforeSelection: [...selection],
+      nodeIds: nodes.map((node) => node.id)
+    };
+    activeTool = 'select';
+    updateToolUI();
+    if (els.borderCropOverlay) els.borderCropOverlay.hidden = false;
+    els.canvasSurface.classList.add('is-border-cropping');
+    renderBorderCropFrame();
+    updateSelectionOverlay();
+    toast('拖动外框手柄向内裁剪，完成后点击「应用裁剪」', 'default', 2600);
+  }
+
+  function startBorderCropHandle(event, handle) {
+    if (!borderCrop) return;
+    drag = {
+      kind: 'border-crop',
+      pointerId: event.pointerId,
+      handle,
+      startWorld: clientToWorld(event),
+      initial: { ...borderCrop.initial },
+      startBounds: { ...borderCrop.bounds }
+    };
+    capturePointer(event.pointerId);
+  }
+
+  function applyBorderCropDrag(event) {
+    if (!drag || drag.kind !== 'border-crop' || !borderCrop) return;
+    const world = clientToWorld(event);
+    const initial = drag.initial;
+    const start = drag.startBounds;
+    const minSize = 4;
+    let minX = start.minX;
+    let minY = start.minY;
+    let maxX = start.maxX;
+    let maxY = start.maxY;
+    const handle = drag.handle;
+    if (handle.includes('w')) minX = clamp(world.x, initial.minX, start.maxX - minSize);
+    if (handle.includes('e')) maxX = clamp(world.x, start.minX + minSize, initial.maxX);
+    if (handle.includes('n')) minY = clamp(world.y, initial.minY, start.maxY - minSize);
+    if (handle.includes('s')) maxY = clamp(world.y, start.minY + minSize, initial.maxY);
+    borderCrop.bounds = { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+    renderBorderCropFrame();
+  }
+
+  function applyBorderCrop() {
+    if (!borderCrop) return;
+    const crop = borderCrop;
+    let cropped = 0;
+    for (const id of crop.nodeIds) {
+      const node = findTopNode(id);
+      if (!node || node.visible === false || node.locked) continue;
+      const visibleRect = intersectBounds(nodeWorldBounds(node), crop.bounds);
+      if (visibleRect.width < 0.5 || visibleRect.height < 0.5) continue;
+      const inverse = invertMatrix(node.matrix);
+      const points = [
+        { x: visibleRect.minX, y: visibleRect.minY },
+        { x: visibleRect.maxX, y: visibleRect.minY },
+        { x: visibleRect.maxX, y: visibleRect.maxY },
+        { x: visibleRect.minX, y: visibleRect.maxY }
+      ].map((point) => applyMatrix(inverse, point));
+      node.clips = sanitizeClipPolygons([...(Array.isArray(node.clips) ? node.clips : []), points]);
+      cropped += 1;
+    }
+    borderCrop = null;
+    closeBorderCropOverlay();
+    activeTool = 'select';
+    updateToolUI();
+    if (!cropped) {
+      updateSelectionOverlay();
+      toast('当前边框范围内没有可保留的内容', 'default', 2200);
+      return;
+    }
+    commitGesture(crop.before, crop.beforeSelection);
+    renderAll();
+    scheduleSave();
+    toast(`已裁剪 ${cropped} 个图形`, 'success', 2000);
+  }
+
+  function cancelBorderCrop() {
+    if (!borderCrop) return;
+    borderCrop = null;
+    closeBorderCropOverlay();
+    activeTool = 'select';
+    updateToolUI();
+    updateSelectionOverlay();
   }
 
   function startDraw(event) {
@@ -6056,6 +6214,9 @@
     } else if (drag.kind === 'marquee') {
       event.preventDefault();
       applyMarquee(event);
+    } else if (drag.kind === 'border-crop') {
+      event.preventDefault();
+      applyBorderCropDrag(event);
     }
   }
 
@@ -6121,6 +6282,12 @@
       if (applied) scheduleSave();
       return;
     }
+    if (current.kind === 'border-crop') {
+      drag = null;
+      releasePointer(event.pointerId);
+      renderBorderCropFrame();
+      return;
+    }
     if (current.kind === 'marquee') {
       finishMarquee(current);
       drag = null;
@@ -6164,6 +6331,11 @@
       updateSelectionOverlay();
       return true;
     }
+    if (drag.kind === 'border-crop') {
+      drag = null;
+      renderBorderCropFrame();
+      return true;
+    }
     if (drag.before) {
       doc = JSON.parse(drag.before);
       selection = sanitizeSelection(drag.beforeSelection || []);
@@ -6192,6 +6364,14 @@
     if (!els.shortcutsModal.hidden) return;
     if (event.target.closest('.canvas-floating, .empty-card, .artboard-badge')) return;
     if (event.target.closest('button') && !event.target.closest('[data-handle]')) return;
+    if (borderCrop) {
+      const cropHandle = event.target.closest('[data-border-crop-handle]');
+      if (cropHandle) {
+        event.preventDefault();
+        startBorderCropHandle(event, cropHandle.dataset.borderCropHandle);
+      }
+      return;
+    }
     commitFocusedInspectorField();
     flushPendingNudge();
     closeMenus();
@@ -6350,8 +6530,13 @@
     const lower = key.toLowerCase();
 
     if (key === 'Escape') {
-      if (!els.contextMenu.hidden || !els.exportMenu.hidden) {
+      if (!els.contextMenu.hidden || !els.exportMenu.hidden || (els.cropMenu && !els.cropMenu.hidden)) {
         closeMenus();
+        return;
+      }
+      if (borderCrop) {
+        if (drag) cancelActiveGesture();
+        cancelBorderCrop();
         return;
       }
       if (cancelActiveGesture()) return;
@@ -6781,6 +6966,7 @@
       case 'save-template': saveSelectionAsTemplate(); break;
       case 'merge-template': mergeSelectionAsTemplate(); break;
       case 'clear-clip': clearSelectionClips(); break;
+      case 'crop-border': startBorderCrop(); break;
       case 'load-example': loadExample(); break;
       case 'open-help': openModal(); break;
       case 'toggle-aspect':
@@ -6938,6 +7124,7 @@
     closeContextMenu();
     switch (action) {
       case 'duplicate': duplicateSelection(); break;
+      case 'crop-border': startBorderCrop(); break;
       case 'group': groupSelection(); break;
       case 'ungroup': ungroupSelection(); break;
       case 'order-front': orderSelection('front'); break;
@@ -9437,6 +9624,8 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
     els.zoomFit.addEventListener('click', () => fitView());
 
     els.canvasSurface.addEventListener('pointerdown', onCanvasPointerDown);
+    if (els.borderCropApplyBtn) els.borderCropApplyBtn.addEventListener('click', applyBorderCrop);
+    if (els.borderCropCancelBtn) els.borderCropCancelBtn.addEventListener('click', cancelBorderCrop);
     els.canvasSurface.addEventListener('wheel', onWheel, { passive: false });
     els.canvasSurface.addEventListener('contextmenu', onContextMenu);
     els.canvasSurface.addEventListener('dblclick', (event) => {
@@ -9478,6 +9667,28 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
 
     els.contextMenu.addEventListener('click', onContextMenuClick);
     els.contextMenu.addEventListener('contextmenu', (event) => event.preventDefault());
+    if (els.cropMenuBtn) {
+      els.cropMenuBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setCropMenu(els.cropMenu.hidden);
+      });
+    }
+    if (els.cropMenu) {
+      els.cropMenu.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-crop-mode]');
+        if (!item) return;
+        const tool = item.dataset.cropMode;
+        setCropMenu(false);
+        setTool(tool);
+      });
+      window.addEventListener('pointerdown', (event) => {
+        if (els.cropMenu.hidden) return;
+        if (els.cropMenu.contains(event.target) || els.cropMenuBtn.contains(event.target)) return;
+        setCropMenu(false);
+      });
+      window.addEventListener('resize', () => setCropMenu(false));
+      window.addEventListener('scroll', () => setCropMenu(false), true);
+    }
 
     window.addEventListener('dragenter', (event) => {
       if (event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files')) {
