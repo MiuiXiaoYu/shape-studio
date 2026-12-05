@@ -4099,6 +4099,23 @@ body[data-mode="3d"] .toast-stack {
   touch-action: none;
 }
 
+.three-marquee {
+  position: absolute;
+  z-index: 6;
+  border: 1px dashed var(--accent);
+  background: rgba(85, 88, 230, 0.1);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}
+
+.three-marquee[hidden] {
+  display: none;
+}
+
+.three-viewport.is-box-select .three-canvas-host canvas {
+  cursor: crosshair;
+}
+
 .three-chip {
   position: absolute;
   top: 16px;

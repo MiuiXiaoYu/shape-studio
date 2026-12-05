@@ -371,6 +371,7 @@
           <div class="three-viewport" id="threeViewport" hidden>
             <div class="three-backdrop" id="threeBackdrop"></div>
             <div class="three-canvas-host" id="threeCanvasHost"></div>
+            <div class="three-marquee" id="threeMarquee" hidden></div>
 
             <div class="three-empty" id="threeEmpty">
               <div class="three-empty-card">
@@ -458,6 +459,9 @@
               <span class="three-toolbar-sep"></span>
               <button type="button" class="three-tool three-tool-quiet is-on" id="threeSnapBtn" title="网格与角度吸附（按住 Shift 移动时使用 0.05u 精细步长）" aria-pressed="true">
                 <svg class="icon"><use href="#i-snap"></use></svg><span>吸附</span>
+              </button>
+              <button type="button" class="three-tool three-tool-quiet" id="threeBoxSelectBtn" title="框选模式：左键拖拽选择框内对象" aria-pressed="false">
+                <svg class="icon"><use href="#i-select"></use></svg><span>框选</span>
               </button>
               <button type="button" class="three-tool three-tool-quiet" id="threeFrameBtn" title="聚焦所选 (F)" aria-label="聚焦所选">
                 <svg class="icon"><use href="#i-fit"></use></svg><span>聚焦</span>
@@ -601,6 +605,7 @@
           <div class="shortcut-row"><span>重命名 3D 图层</span><kbd>F2</kbd></div>
           <div class="shortcut-row"><span>3D 多选</span><span class="kbd-group"><kbd>Ctrl</kbd><kbd>点击</kbd></span></div>
           <div class="shortcut-row"><span>3D 对角范围选择</span><span class="kbd-group"><kbd>Shift</kbd><kbd>点击</kbd></span></div>
+          <div class="shortcut-row"><span>3D 框选</span><span class="kbd-group"><kbd>框选按钮</kbd><kbd>左键拖拽</kbd></span></div>
           <div class="shortcut-row"><span>聚焦所选</span><kbd>F</kbd></div>
           <div class="shortcut-row"><span>普通 3D 视角</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>
           <div class="shortcut-row"><span>MC 破坏 / 放置</span><span class="kbd-group"><kbd>左键</kbd><kbd>右键</kbd></span></div>

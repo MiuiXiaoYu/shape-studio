@@ -10,7 +10,7 @@
   const TEMPLATE_STORAGE_KEY = 'shapecraft.templates.v1';
   const SETTINGS_KEY = 'shapecraft.settings.v1';
   const HISTORY_LIMIT = 80;
-  const APP_VERSION = '2.19.0';
+  const APP_VERSION = '2.20.0';
   const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
   const SHAPE_TYPES = ['rect', 'ellipse', 'triangle', 'star', 'polygon', 'poly'];
   const ALL_TYPES = [...SHAPE_TYPES, 'group'];
@@ -322,6 +322,8 @@
     templateDetail: $('#templateDetail'),
     templateDoneBtn: $('#templateDoneBtn'),
     threeViewport: $('#threeViewport'),
+    threeMarquee: $('#threeMarquee'),
+    threeBoxSelectBtn: $('#threeBoxSelectBtn'),
     threeBackdrop: $('#threeBackdrop'),
     threeCanvasHost: $('#threeCanvasHost'),
     threeEmpty: $('#threeEmpty'),
@@ -397,6 +399,8 @@
   let threeScene = null;
   let threeCamera = null;
   let threeOrbit = null;
+  let boxSelect3D = false;
+  let threeBoxMarquee = null;
   let threeTransform = null;
   let threeRoot = null;
   let threeGridGroup = null;
@@ -2600,6 +2604,7 @@
     closeMenus();
     hideCustomPopover();
     mode = nextMode;
+    if (mode !== '3d' && boxSelect3D) set3DBoxSelectMode(false);
     if (mode !== '3d' && mcMode) {
       mcMode = false;
       mcBlockType = null;
@@ -2814,6 +2819,7 @@
       renderer.domElement.addEventListener('pointerleave', onThreePointerLeave);
       renderer.domElement.addEventListener('pointercancel', () => {
         threePointerDown = null;
+        cancelThreeMarquee();
         mcPointer.inside = false;
         if (mcMode) mcHoverDirty = true;
       });
@@ -3112,7 +3118,7 @@
       threeHelperGroup.add(helper);
       threeSelectionHelpers.push({ helper, nodeId: node.id });
     }
-    if (nodes.length === 1 && !nodes[0].locked && threeObjectMap.has(nodes[0].id) && threeTransform) {
+    if (!boxSelect3D && nodes.length === 1 && !nodes[0].locked && threeObjectMap.has(nodes[0].id) && threeTransform) {
       threeTransform.attach(threeObjectMap.get(nodes[0].id));
       threeTransform.setMode(transformMode3D);
       threeTransform.visible = true;
@@ -3760,6 +3766,7 @@
       return;
     }
     if (threeTransform && threeTransform.dragging) return;
+    if (next && boxSelect3D) set3DBoxSelectMode(false);
     flushPendingNudge();
     closeMenus();
     const before = captureDocument();
@@ -4340,8 +4347,132 @@
     mcHoverDirty = true;
   }
 
+  function update3DBoxSelectUI() {
+    if (els.threeBoxSelectBtn) {
+      els.threeBoxSelectBtn.classList.toggle('is-on', boxSelect3D);
+      els.threeBoxSelectBtn.setAttribute('aria-pressed', String(boxSelect3D));
+    }
+    if (els.threeViewport) els.threeViewport.classList.toggle('is-box-select', boxSelect3D);
+    if (els.threeHint) {
+      els.threeHint.innerHTML = boxSelect3D
+        ? '<kbd>左键</kbd> 框选 <i></i><kbd>右键</kbd> 平移 <i></i><kbd>滚轮</kbd> 缩放'
+        : '<kbd>左键</kbd> 旋转 <i></i><kbd>右键</kbd> 平移 <i></i><kbd>滚轮</kbd> 缩放';
+    }
+  }
+
+  function set3DBoxSelectMode(next) {
+    const active = Boolean(next);
+    if (active && mcMode) {
+      toast('MC 编辑模式下不可使用 3D 框选', 'default', 2200);
+      return;
+    }
+    if (active === boxSelect3D) return;
+    boxSelect3D = active;
+    if (threeOrbit && threeOrbit.mouseButtons) {
+      threeOrbit.mouseButtons.LEFT = boxSelect3D ? null : THREE.MOUSE.ROTATE;
+    }
+    if (threeTransform) threeTransform.enabled = !boxSelect3D;
+    if (!boxSelect3D) cancelThreeMarquee();
+    update3DBoxSelectUI();
+    refresh3DSelectionHelpers();
+    if (boxSelect3D) toast('框选模式：左键拖拽选择框内对象，右键平移视角', 'default', 2600);
+  }
+
+  function project3DNodeCenter(node) {
+    if (!threeCamera || !threeRenderer) return null;
+    const object = threeObjectMap.get(node.id);
+    if (!object) return null;
+    object.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) return null;
+    const center = box.getCenter(new THREE.Vector3()).project(threeCamera);
+    if (!Number.isFinite(center.x) || !Number.isFinite(center.y) || center.z > 1) return null;
+    const rect = threeRenderer.domElement.getBoundingClientRect();
+    return {
+      x: rect.left + (center.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-center.y * 0.5 + 0.5) * rect.height
+    };
+  }
+
+  function beginThreeMarquee(event) {
+    if (!els.threeMarquee) return;
+    const host = els.threeViewport.getBoundingClientRect();
+    threeBoxMarquee = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      hostLeft: host.left,
+      hostTop: host.top,
+      additive: event.ctrlKey || event.metaKey || event.shiftKey
+    };
+    els.threeMarquee.hidden = false;
+    els.threeMarquee.style.left = `${event.clientX - host.left}px`;
+    els.threeMarquee.style.top = `${event.clientY - host.top}px`;
+    els.threeMarquee.style.width = '0px';
+    els.threeMarquee.style.height = '0px';
+    try {
+      threeRenderer.domElement.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // Ignore capture failures.
+    }
+  }
+
+  function updateThreeMarquee(event) {
+    if (!threeBoxMarquee || !els.threeMarquee) return;
+    const left = Math.min(threeBoxMarquee.startX, event.clientX) - threeBoxMarquee.hostLeft;
+    const top = Math.min(threeBoxMarquee.startY, event.clientY) - threeBoxMarquee.hostTop;
+    els.threeMarquee.style.left = `${left}px`;
+    els.threeMarquee.style.top = `${top}px`;
+    els.threeMarquee.style.width = `${Math.abs(event.clientX - threeBoxMarquee.startX)}px`;
+    els.threeMarquee.style.height = `${Math.abs(event.clientY - threeBoxMarquee.startY)}px`;
+  }
+
+  function cancelThreeMarquee() {
+    if (threeBoxMarquee && threeRenderer) {
+      try {
+        if (threeRenderer.domElement.hasPointerCapture(threeBoxMarquee.pointerId)) {
+          threeRenderer.domElement.releasePointerCapture(threeBoxMarquee.pointerId);
+        }
+      } catch (error) {
+        // Ignore release failures.
+      }
+    }
+    threeBoxMarquee = null;
+    if (els.threeMarquee) els.threeMarquee.hidden = true;
+  }
+
+  function finishThreeMarquee(event) {
+    if (!threeBoxMarquee || event.pointerId !== threeBoxMarquee.pointerId) return false;
+    const state = threeBoxMarquee;
+    const moved = Math.hypot(event.clientX - state.startX, event.clientY - state.startY) > 4;
+    cancelThreeMarquee();
+    if (!moved) return false;
+    const rect = {
+      minX: Math.min(state.startX, event.clientX),
+      minY: Math.min(state.startY, event.clientY),
+      maxX: Math.max(state.startX, event.clientX),
+      maxY: Math.max(state.startY, event.clientY)
+    };
+    const hits = [];
+    for (const node of doc.scene3d.nodes) {
+      if (node.visible === false || node.locked) continue;
+      const point = project3DNodeCenter(node);
+      if (!point) continue;
+      if (point.x >= rect.minX && point.x <= rect.maxX && point.y >= rect.minY && point.y <= rect.maxY) {
+        hits.push(node.id);
+      }
+    }
+    setSelection3D(hits, state.additive);
+    threeClickBlockUntil = performance.now() + 240;
+    return true;
+  }
+
   function onThreePointerMove(event) {
     if (mode !== '3d') return;
+    if (threeBoxMarquee) {
+      updateThreeMarquee(event);
+      return;
+    }
     mcPointer.x = event.clientX;
     mcPointer.y = event.clientY;
     mcPointer.inside = true;
@@ -4368,11 +4499,21 @@
       pointerId: event.pointerId,
       button: event.button
     };
+    if (boxSelect3D && event.button === 0) {
+      event.preventDefault();
+      beginThreeMarquee(event);
+    }
   }
 
   function onThreePointerUp(event) {
     if (mode !== '3d' || !threePointerDown) return;
     const down = threePointerDown;
+    if (threeBoxMarquee && event.pointerId === threeBoxMarquee.pointerId) {
+      if (finishThreeMarquee(event)) {
+        threePointerDown = null;
+        return;
+      }
+    }
     threePointerDown = null;
     if (event.pointerId !== down.pointerId || event.button !== down.button) return;
     if (performance.now() < threeClickBlockUntil) return;
@@ -9857,6 +9998,9 @@ ${scene.split('\n').map((line) => `    ${line}`).join('\n')}
       button.addEventListener('click', () => setTransformMode3D(button.dataset.transformMode));
     }
     els.threeSnapBtn.addEventListener('click', () => setSnap3D(!snap3D));
+    if (els.threeBoxSelectBtn) {
+      els.threeBoxSelectBtn.addEventListener('click', () => set3DBoxSelectMode(!boxSelect3D));
+    }
     if (els.threeFreeOrbitBtn) {
       els.threeFreeOrbitBtn.addEventListener('click', () => setFreeOrbit3D(!freeOrbit3D));
     }
